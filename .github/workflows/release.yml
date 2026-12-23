@@ -1,0 +1,36 @@
+﻿name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-v8:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p cli --features js-v8
+      - run: cp target/release/vix vix-linux-x86_64-v8
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: vix-linux-x86_64-v8
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p cli --target x86_64-pc-windows-gnu
+      - run: Copy-Item target/x86_64-pc-windows-gnu/release/vix.exe vix-windows-x86_64.exe
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: vix-windows-x86_64.exe
