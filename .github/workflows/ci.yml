@@ -15,6 +15,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --workspace
       - run: cargo build -p cli
+      - run: python3 scripts/test_cdp_persist.py target/debug/vix
 
   check-v8:
     runs-on: ubuntu-latest
