@@ -14,16 +14,16 @@ O workspace reúne cinco crates:
 - **net-client**: cliente HTTP/1.1 com redirecionamentos, parser de `Set-Cookie` (incluindo datas no formato RFC 7231) e aplicação das regras de cookies da RFC 6265. Aceita certificado CA customizado via `--ca-cert` para ambientes com proxy ou certificado interno.
 - **dom-runtime**: contexto de página (`PageContext`) que isola cookies `HttpOnly` de `document.cookie`, persiste `localStorage` e `sessionStorage` e extrai título e texto. Oferece a feature opcional `js-v8` para motor JavaScript.
 - **cdp-server**: servidor CDP sobre WebSocket nativo (RFC 6455). Expõe o endpoint `/json/version` e responde com erro explícito `-32601` (Method not found) para métodos ainda não implementados, em vez de falhar silenciosamente.
-- **cli**: binário `vix` que expõe os sete subcomandos principais e as opções de perfil, cookies de sessão e certificado.
+- **cli**: binário `vix` que expõe os oito subcomandos principais e as opções de perfil, cookies de sessão e certificado.
 
 ## Instalação
 
-### Binários da tag v0.3.0
+### Binários da tag v0.4.0
 
-Dois binários estão publicados na release [v0.3.0](https://github.com/assumcaonerd/vix/releases/tag/v0.3.0):
+Dois binários estão publicados na release [v0.4.0](https://github.com/assumcaonerd/vix/releases/tag/v0.4.0):
 
-- Windows 64 bits: [vix-windows-x86_64.exe](https://github.com/assumcaonerd/vix/releases/download/v0.3.0/vix-windows-x86_64.exe)
-- Linux 64 bits com suporte a V8: [vix-linux-x86_64-v8](https://github.com/assumcaonerd/vix/releases/download/v0.3.0/vix-linux-x86_64-v8)
+- Windows 64 bits: [vix-windows-x86_64.exe](https://github.com/assumcaonerd/vix/releases/download/v0.4.0/vix-windows-x86_64.exe)
+- Linux 64 bits com suporte a V8: [vix-linux-x86_64-v8](https://github.com/assumcaonerd/vix/releases/download/v0.4.0/vix-linux-x86_64-v8)
 
 Baixe o arquivo correspondente à sua plataforma, dê permissão de execução no Linux (`chmod +x vix-linux-x86_64-v8`) e coloque o binário no `PATH` ou invoque-o pelo caminho completo.
 
@@ -110,13 +110,15 @@ O servidor escuta em `ws://127.0.0.1:9222/devtools/browser` (ou a porta escolhid
 
 Para evitar enviar HTML bruto, menus, CSS e scripts no contexto de agentes como Claude Desktop e Claude Code, use o subcomando text ou conecte o servidor MCP local sobre stdio:
 
-    vix --profile .\perfil text https://example.com --max-chars 4000
+    vix --profile .\perfil text https://example.com --max-chars 4000 --selector main
     vix --profile .\perfil mcp
+    vix --profile .\perfil links https://example.com --max-links 20 --selector main
 
-O servidor MCP expoe tres ferramentas sobre o mesmo perfil persistente:
+O servidor MCP expoe quatro ferramentas sobre o mesmo perfil persistente:
 
-- **vix_fetch_text**: busca uma URL e devolve apenas titulo e texto visivel truncado em max_chars (padrao 8000).
-- **vix_post**: envia POST mantendo cookies de login no perfil e devolve status + texto limpo truncado.
+- **vix_fetch_text**: busca uma URL e devolve apenas titulo e texto visivel truncado em max_chars (padrao 8000), aceitando selector opcional por tag (ex.: main ou article).
+- **vix_links**: lista apenas texto ancora e URL absoluta (padrao 40 links, com selector opcional) para escolher qual pagina abrir sem gastar tokens com o texto completo.
+- **vix_post**: envia POST mantendo cookies de login no perfil e devolve status + texto limpo truncado, tambem com selector opcional.
 - **vix_state**: lista cookies e origens de localStorage salvos no perfil.
 
 Copie o modelo pronto em examples/mcp_config.json para .mcp.json (Claude Code) ou %APPDATA%\Claude\claude_desktop_config.json (Claude Desktop), ajustando o caminho do binario e da pasta --profile.
