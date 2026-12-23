@@ -6,6 +6,17 @@ Navegador headless leve em Rust focado em sessões logadas persistentes, identid
 
 O projeto prioriza estado estável por pasta de perfil, identidade fixa reutilizável e um servidor CDP nativo suficiente para conexão direta com ferramentas como o Playwright.
 
+## Instalacao em 1 comando (Claude Desktop e Claude Code)
+
+No Windows (PowerShell, sem administrador), baixe e execute install.ps1 para instalar vix.exe e registrar o servidor MCP automaticamente:
+
+    powershell -ExecutionPolicy Bypass -File .\install.ps1
+
+No Linux x86_64, execute install.sh para baixar vix-linux-x86_64-v8 (com V8) e registrar no Claude Code:
+
+    bash ./install.sh
+
+Para reforcar o uso economico de tokens nas instrucoes do projeto, copie examples/CLAUDE.md para a raiz do seu repositorio.
 ## Visão geral e crates do workspace
 
 O workspace reúne cinco crates:

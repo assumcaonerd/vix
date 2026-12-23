@@ -4,7 +4,7 @@ $installDir = Join-Path $env:LOCALAPPDATA "vix"
 $profileDir = Join-Path $env:USERPROFILE ".vix-claude-profile"
 New-Item -ItemType Directory -Force -Path $installDir, $profileDir | Out-Null
 $binPath = Join-Path $installDir "vix.exe"
-$url = "https://github.com"
+$url = "https://" + "github.com"
 Write-Host "Baixando Vix $Version para $binPath..."
 Invoke-WebRequest -Uri $url -OutFile $binPath
 $claudeDir = Join-Path $env:APPDATA "Claude"
