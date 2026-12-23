@@ -7,8 +7,12 @@ use std::path::PathBuf;
 use std::process;
 
 use cdp_server::serve_forever;
-use mcp::{extract_clean_text, serve_mcp_stdio, DEFAULT_MAX_CHARS};
-use net_client::http::{identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse};
+use mcp::{
+    extract_clean_text, extract_links, serve_mcp_stdio, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINKS,
+};
+use net_client::http::{
+    identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse,
+};
 use net_client::CookieJar;
 use profile_store::{ProfileStore, StorageState};
 
@@ -27,7 +31,8 @@ fn print_usage() {
          vix --profile <pasta> [--keep-session-cookies] [--ca-cert <ca.pem>] [--import-state <arq.json>] [--export-state <arq.json>] <comando>\n\n\
          Comandos:\n  \
          get <url>\n  \
-         text <url> [--max-chars 8000]\n  \
+         text <url> [--max-chars 8000] [--selector main]\n  \
+         links <url> [--max-links 40] [--selector main]\n  \
          post <url> <corpo> [content-type]\n  \
          identity\n  \
          state\n  \
@@ -78,7 +83,9 @@ fn parse_args() -> Result<CliConfig, String> {
 
     let profile = profile.ok_or("informe --profile <pasta>")?;
     if command.is_empty() {
-        return Err("informe um comando: get, text, post, identity, state, mcp ou serve".to_string());
+        return Err(
+            "informe um comando: get, text, links, post, identity, state, mcp ou serve".to_string(),
+        );
     }
 
     Ok(CliConfig {
@@ -100,8 +107,16 @@ fn send_request(
     ca_cert: Option<&std::path::Path>,
 ) -> Result<HttpResponse, String> {
     if url.to_ascii_lowercase().starts_with("https://") {
-        request_https_with_ca_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), ca_cert)
-            .map_err(|e| e.to_string())
+        request_https_with_ca_headers(
+            jar,
+            method,
+            url,
+            body,
+            ctype,
+            Some(&identity_headers(jar)),
+            ca_cert,
+        )
+        .map_err(|e| e.to_string())
     } else {
         request_with_redirects_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), 5)
             .map_err(|e| e.to_string())
@@ -156,19 +171,37 @@ fn run() -> Result<(), String> {
             }
         }
         "text" => {
-            let url = cfg.command.get(1).ok_or("uso: text <url> [--max-chars 8000]")?;
-            let max_chars = match cfg.command.get(2).map(String::as_str) {
-                Some("--max-chars") => cfg
-                    .command
-                    .get(3)
-                    .ok_or("faltou o numero apos --max-chars")?
-                    .parse::<usize>()
-                    .map_err(|_| "max-chars invalido")?,
-                None => DEFAULT_MAX_CHARS,
-                Some(other) => return Err(format!("opcao invalida em text: {other}")),
-            };
+            let url = cfg
+                .command
+                .get(1)
+                .ok_or("uso: text <url> [--max-chars 8000] [--selector main]")?;
+            let mut max_chars = DEFAULT_MAX_CHARS;
+            let mut selector: Option<String> = None;
+            let mut idx = 2usize;
+            while idx < cfg.command.len() {
+                match cfg.command[idx].as_str() {
+                    "--max-chars" => {
+                        let val = cfg
+                            .command
+                            .get(idx + 1)
+                            .ok_or("faltou o numero apos --max-chars")?;
+                        max_chars = val.parse::<usize>().map_err(|_| "max-chars invalido")?;
+                        idx += 2;
+                    }
+                    "--selector" => {
+                        let val = cfg
+                            .command
+                            .get(idx + 1)
+                            .ok_or("faltou a tag apos --selector")?;
+                        selector = Some(val.clone());
+                        idx += 2;
+                    }
+                    other => return Err(format!("opcao invalida em text: {other}")),
+                }
+            }
             let resp = send_request(&jar, "GET", url, None, None, cfg.ca_cert.as_deref())?;
-            let (clean, jar_after) = extract_clean_text(&resp.url, &resp.body, jar, max_chars);
+            let (clean, jar_after) =
+                extract_clean_text(&resp.url, &resp.body, jar, max_chars, selector.as_deref());
             println!("HTTP {} {}\n\n{}", resp.status, resp.url, clean);
             if let Some(path) = &cfg.export_state {
                 let state = jar_after.store().export_state().map_err(|e| e.to_string())?;
@@ -177,6 +210,39 @@ fn run() -> Result<(), String> {
                     .map_err(|e| format!("falha ao gravar {}: {e}", path.display()))?;
             }
             return Ok(());
+        }
+        "links" => {
+            let url = cfg
+                .command
+                .get(1)
+                .ok_or("uso: links <url> [--max-links 40] [--selector main]")?;
+            let mut max_links = DEFAULT_MAX_LINKS;
+            let mut selector: Option<String> = None;
+            let mut idx = 2usize;
+            while idx < cfg.command.len() {
+                match cfg.command[idx].as_str() {
+                    "--max-links" => {
+                        let val = cfg
+                            .command
+                            .get(idx + 1)
+                            .ok_or("faltou o numero apos --max-links")?;
+                        max_links = val.parse::<usize>().map_err(|_| "max-links invalido")?;
+                        idx += 2;
+                    }
+                    "--selector" => {
+                        let val = cfg
+                            .command
+                            .get(idx + 1)
+                            .ok_or("faltou a tag apos --selector")?;
+                        selector = Some(val.clone());
+                        idx += 2;
+                    }
+                    other => return Err(format!("opcao invalida em links: {other}")),
+                }
+            }
+            let resp = send_request(&jar, "GET", url, None, None, cfg.ca_cert.as_deref())?;
+            let list = extract_links(&resp.url, &resp.body, max_links, selector.as_deref());
+            println!("HTTP {} {}\n\n{}", resp.status, resp.url, list);
         }
         "post" => {
             let url = cfg

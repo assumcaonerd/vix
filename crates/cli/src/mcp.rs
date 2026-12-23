@@ -1,12 +1,16 @@
-﻿use std::io::{self, BufRead, Write};
+﻿use std::collections::HashSet;
+use std::io::{self, BufRead, Write};
 use std::path::Path;
 
 use dom_runtime::PageContext;
-use net_client::http::{identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse};
+use net_client::http::{
+    identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse,
+};
 use net_client::CookieJar;
 use serde_json::{json, Value};
 
 pub const DEFAULT_MAX_CHARS: usize = 8_000;
+pub const DEFAULT_MAX_LINKS: usize = 40;
 
 pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
@@ -18,10 +22,67 @@ pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
-pub fn extract_clean_text(url: &str, html: &str, jar: CookieJar, max_chars: usize) -> (String, CookieJar) {
-    match PageContext::new(url, html, jar) {
+pub fn slice_html_by_tag(html: &str, selector: Option<&str>) -> String {
+    let Some(raw_tag) = selector.map(str::trim).filter(|s| !s.is_empty()) else {
+        return html.to_string();
+    };
+    let tag = raw_tag
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if tag.is_empty() {
+        return html.to_string();
+    }
+
+    let lower = html.to_ascii_lowercase();
+    let open_needle = format!("<{tag}");
+    let close_needle = format!("</{tag}>");
+
+    let mut search_from = 0usize;
+    while let Some(rel_start) = lower[search_from..].find(&open_needle) {
+        let start = search_from + rel_start;
+        let after_tag = start + open_needle.len();
+        let next_byte = lower.as_bytes().get(after_tag).copied();
+        let valid_boundary = matches!(next_byte, Some(b'>' | b' ' | b'\t' | b'\r' | b'\n' | b'/'));
+        if !valid_boundary {
+            search_from = after_tag;
+            continue;
+        }
+        let Some(gt_rel) = lower[after_tag..].find('>') else {
+            break;
+        };
+        let content_start = after_tag + gt_rel + 1;
+        if let Some(end_rel) = lower[content_start..].find(&close_needle) {
+            return html[content_start..content_start + end_rel].to_string();
+        }
+        return html[content_start..].to_string();
+    }
+
+    html.to_string()
+}
+
+pub fn extract_clean_text(
+    url: &str,
+    html: &str,
+    jar: CookieJar,
+    max_chars: usize,
+    selector: Option<&str>,
+) -> (String, CookieJar) {
+    let full_title = PageContext::new(url, html, jar)
+        .map(|p| {
+            let t = p.title().unwrap_or_default();
+            (t, p.into_jar())
+        })
+        .expect("URL invalida apos resposta HTTP");
+
+    let (title, jar_after_title) = full_title;
+    let scoped_html = slice_html_by_tag(html, selector);
+
+    match PageContext::new(url, &scoped_html, jar_after_title) {
         Ok(page) => {
-            let title = page.title().unwrap_or_default();
             let body = page.inner_text();
             let combined = if title.is_empty() {
                 body
@@ -33,9 +94,123 @@ pub fn extract_clean_text(url: &str, html: &str, jar: CookieJar, max_chars: usiz
             let cleaned = truncate_chars(&combined, max_chars);
             (cleaned, page.into_jar())
         }
-        Err(_) => {
-            panic!("URL invalida apos resposta HTTP: {url}");
+        Err(_) => panic!("URL invalida apos resposta HTTP: {url}"),
+    }
+}
+
+fn resolve_link_url(base_url: &str, href: &str) -> Option<String> {
+    let href = href.trim();
+    if href.is_empty()
+        || href.starts_with('#')
+        || href.to_ascii_lowercase().starts_with("javascript:")
+        || href.to_ascii_lowercase().starts_with("mailto:")
+    {
+        return None;
+    }
+    if href.starts_with("http://") || href.starts_with("https://") {
+        return Some(href.to_string());
+    }
+    let (scheme, rest) = base_url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    if href.starts_with("//") {
+        return Some(format!("{scheme}:{href}"));
+    }
+    if href.starts_with('/') {
+        return Some(format!("{scheme}://{authority}{href}"));
+    }
+    Some(format!("{scheme}://{authority}/{href}"))
+}
+
+fn extract_href_attr(attrs: &str) -> Option<String> {
+    let lower = attrs.to_ascii_lowercase();
+    let idx = lower.find("href")?;
+    let after = attrs[idx + 4..].trim_start();
+    let after_eq = after.strip_prefix('=')?.trim_start();
+    if let Some(rest) = after_eq.strip_prefix('"') {
+        let end = rest.find('"')?;
+        return Some(rest[..end].to_string());
+    }
+    if let Some(rest) = after_eq.strip_prefix('\'') {
+        let end = rest.find('\'')?;
+        return Some(rest[..end].to_string());
+    }
+    let end = after_eq
+        .find(|c: char| c.is_whitespace() || c == '>')
+        .unwrap_or(after_eq.len());
+    Some(after_eq[..end].to_string())
+}
+
+fn strip_inline_tags(fragment: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for ch in fragment.chars() {
+        if ch == '<' {
+            in_tag = true;
+            out.push(' ');
+        } else if ch == '>' {
+            in_tag = false;
+        } else if !in_tag {
+            out.push(ch);
         }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn extract_links(
+    base_url: &str,
+    html: &str,
+    max_links: usize,
+    selector: Option<&str>,
+) -> String {
+    let scoped = slice_html_by_tag(html, selector);
+    let lower = scoped.to_ascii_lowercase();
+    let mut seen = HashSet::new();
+    let mut lines = Vec::new();
+    let mut pos = 0usize;
+
+    while let Some(rel) = lower[pos..].find("<a") {
+        let start = pos + rel;
+        let next = lower.as_bytes().get(start + 2).copied();
+        if !matches!(next, Some(b' ' | b'\t' | b'\r' | b'\n' | b'>')) {
+            pos = start + 2;
+            continue;
+        }
+        let Some(gt_rel) = lower[start + 2..].find('>') else {
+            break;
+        };
+        let attrs = &scoped[start + 2..start + 2 + gt_rel];
+        let inner_start = start + 2 + gt_rel + 1;
+        let Some(close_rel) = lower[inner_start..].find("</a>") else {
+            break;
+        };
+        let inner = &scoped[inner_start..inner_start + close_rel];
+        pos = inner_start + close_rel + 4;
+
+        let Some(raw_href) = extract_href_attr(attrs) else {
+            continue;
+        };
+        let Some(resolved) = resolve_link_url(base_url, &raw_href) else {
+            continue;
+        };
+        if !seen.insert(resolved.clone()) {
+            continue;
+        }
+        let label = strip_inline_tags(inner);
+        let entry = if label.is_empty() {
+            format!("- {resolved}")
+        } else {
+            format!("- [{label}]({resolved})")
+        };
+        lines.push(entry);
+        if lines.len() >= max_links {
+            break;
+        }
+    }
+
+    if lines.is_empty() {
+        "(nenhum link encontrado)".to_string()
+    } else {
+        lines.join("\n")
     }
 }
 
@@ -103,7 +278,7 @@ pub fn serve_mcp_stdio(jar: CookieJar, ca_cert: Option<&Path>) -> Result<(), Str
                     "result": {
                         "protocolVersion": proto,
                         "capabilities": { "tools": {} },
-                        "serverInfo": { "name": "vix", "version": "0.3.0" }
+                        "serverInfo": { "name": "vix", "version": "0.4.0" }
                     }
                 })
             }
@@ -115,12 +290,26 @@ pub fn serve_mcp_stdio(jar: CookieJar, ca_cert: Option<&Path>) -> Result<(), Str
                     "tools": [
                         {
                             "name": "vix_fetch_text",
-                            "description": "Busca uma URL usando o perfil persistente do Vix e retorna apenas titulo e texto visivel truncado para economizar tokens.",
+                            "description": "Busca uma URL usando o perfil persistente do Vix e retorna apenas titulo e texto visivel truncado para economizar tokens. Aceita selector opcional por tag (ex.: main ou article).",
                             "inputSchema": {
                                 "type": "object",
                                 "properties": {
                                     "url": { "type": "string" },
-                                    "max_chars": { "type": "integer", "default": DEFAULT_MAX_CHARS }
+                                    "max_chars": { "type": "integer", "default": DEFAULT_MAX_CHARS },
+                                    "selector": { "type": "string", "description": "Tag HTML para recortar antes da extracao (ex.: main, article)" }
+                                },
+                                "required": ["url"]
+                            }
+                        },
+                        {
+                            "name": "vix_links",
+                            "description": "Lista apenas texto ancora e URL absoluta dos links de uma pagina para navegar sem gastar tokens com o texto completo.",
+                            "inputSchema": {
+                                "type": "object",
+                                "properties": {
+                                    "url": { "type": "string" },
+                                    "max_links": { "type": "integer", "default": DEFAULT_MAX_LINKS },
+                                    "selector": { "type": "string", "description": "Tag HTML para limitar a busca de links (ex.: main, nav)" }
                                 },
                                 "required": ["url"]
                             }
@@ -134,7 +323,8 @@ pub fn serve_mcp_stdio(jar: CookieJar, ca_cert: Option<&Path>) -> Result<(), Str
                                     "url": { "type": "string" },
                                     "body": { "type": "string", "default": "" },
                                     "content_type": { "type": "string", "default": "application/x-www-form-urlencoded" },
-                                    "max_chars": { "type": "integer", "default": DEFAULT_MAX_CHARS }
+                                    "max_chars": { "type": "integer", "default": DEFAULT_MAX_CHARS },
+                                    "selector": { "type": "string" }
                                 },
                                 "required": ["url"]
                             }
@@ -207,11 +397,38 @@ fn call_tool(
                 .and_then(Value::as_u64)
                 .map(|n| n as usize)
                 .unwrap_or(DEFAULT_MAX_CHARS);
+            let selector = args.get("selector").and_then(Value::as_str);
 
             match send_http(&jar, "GET", url, None, None, ca_cert) {
                 Ok(resp) => {
-                    let (clean, back_jar) = extract_clean_text(&resp.url, &resp.body, jar, max_chars);
-                    (Ok(format!("HTTP {} {}\n\n{}", resp.status, resp.url, clean)), back_jar)
+                    let (clean, back_jar) =
+                        extract_clean_text(&resp.url, &resp.body, jar, max_chars, selector);
+                    (
+                        Ok(format!("HTTP {} {}\n\n{}", resp.status, resp.url, clean)),
+                        back_jar,
+                    )
+                }
+                Err(err) => (Err(err), jar),
+            }
+        }
+        "vix_links" => {
+            let Some(url) = args.get("url").and_then(Value::as_str) else {
+                return (Err("parametro 'url' obrigatorio".to_string()), jar);
+            };
+            let max_links = args
+                .get("max_links")
+                .and_then(Value::as_u64)
+                .map(|n| n as usize)
+                .unwrap_or(DEFAULT_MAX_LINKS);
+            let selector = args.get("selector").and_then(Value::as_str);
+
+            match send_http(&jar, "GET", url, None, None, ca_cert) {
+                Ok(resp) => {
+                    let list = extract_links(&resp.url, &resp.body, max_links, selector);
+                    (
+                        Ok(format!("HTTP {} {}\n\n{}", resp.status, resp.url, list)),
+                        jar,
+                    )
                 }
                 Err(err) => (Err(err), jar),
             }
@@ -227,11 +444,16 @@ fn call_tool(
                 .and_then(Value::as_u64)
                 .map(|n| n as usize)
                 .unwrap_or(DEFAULT_MAX_CHARS);
+            let selector = args.get("selector").and_then(Value::as_str);
 
             match send_http(&jar, "POST", url, Some(body), ctype, ca_cert) {
                 Ok(resp) => {
-                    let (clean, back_jar) = extract_clean_text(&resp.url, &resp.body, jar, max_chars);
-                    (Ok(format!("HTTP {} {}\n\n{}", resp.status, resp.url, clean)), back_jar)
+                    let (clean, back_jar) =
+                        extract_clean_text(&resp.url, &resp.body, jar, max_chars, selector);
+                    (
+                        Ok(format!("HTTP {} {}\n\n{}", resp.status, resp.url, clean)),
+                        back_jar,
+                    )
                 }
                 Err(err) => (Err(err), jar),
             }
