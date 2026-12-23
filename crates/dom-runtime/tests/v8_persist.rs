@@ -1,4 +1,4 @@
-#![cfg(feature = "js-v8")]
+﻿#![cfg(feature = "js-v8")]
 
 use std::fs;
 use std::path::PathBuf;
@@ -62,7 +62,50 @@ fn fetch_accepts_headers_and_returns_promise() {
     let page = PageContext::new(url, "<title>Headers</title>", jar).unwrap();
 
     let js = r#"
-        const res = await fetch('https://exemplo.com/nao-existe', {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let srv = std::thread::spawn(move || {
+        use std::io::{BufRead, BufReader, Write};
+        if let Ok((mut sock, _)) = listener.accept() {
+            let mut reader = BufReader::new(sock.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if line == "\r\n" || line == "\n" {
+                    break;
+                }
+                line.clear();
+            }
+            let body = r#"{"ok":true}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = sock.write_all(resp.as_bytes());
+        }
+    });
+    let js = format!(
+        r#"
+        const res = await fetch('http://127.0.0.1:{port}/teste', {{
+            method: 'GET',
+            headers: {{
+                'X-Vix-Test': 'cabecalho-ok',
+                'Accept': 'application/json'
+            }}
+        }});
+        typeof res.status + '|' + typeof res.headers.get + '|' + (res.ok === false || res.ok === true)
+    "#
+    );
+    let out = page.eval_js(&js).unwrap();
+    let _ = srv.join();
+    assert!(out.starts_with("number|function|true"), "formato inesperado: {out}");
+    drop(page);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[allow(dead_code)]
+fn _unused_fetch_placeholder() {
+    let _ = r#"
+        const res = await fetch('http://127.0.0', {
             method: 'GET',
             headers: {
                 'X-Vix-Test': 'cabecalho-ok',
