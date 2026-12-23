@@ -1,4 +1,5 @@
-﻿use std::io::{BufRead, BufReader, Read, Write};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 
 use crate::{CookieJar, NetError, ParsedUrl, Result};
@@ -24,7 +25,6 @@ impl HttpResponse {
 pub fn parse_http_date_ms(raw: &str) -> Option<i64> {
     let cleaned = raw.trim().replace('-', " ");
     let tokens: Vec<&str> = cleaned.split_whitespace().collect();
-    // Ex.: ["Wed,", "21", "Oct", "2026", "07:28:00", "GMT"] ou sem dia da semana
     let offset = if tokens.first().map(|t| t.ends_with(',')).unwrap_or(false) {
         1
     } else {
@@ -72,7 +72,6 @@ pub fn parse_http_date_ms(raw: &str) -> Option<i64> {
     Some(secs * 1_000)
 }
 
-// Algoritmo de Howard Hinnant: dias desde 1970-01-01
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = if y >= 0 { y } else { y - 399 } / 400;
@@ -133,6 +132,18 @@ pub fn request_with_redirects(
     content_type: Option<&str>,
     max_redirects: usize,
 ) -> Result<HttpResponse> {
+    request_with_redirects_headers(jar, method, url, body, content_type, None, max_redirects)
+}
+
+pub fn request_with_redirects_headers(
+    jar: &CookieJar,
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    content_type: Option<&str>,
+    extra_headers: Option<&HashMap<String, String>>,
+    max_redirects: usize,
+) -> Result<HttpResponse> {
     let mut current_method = method.to_ascii_uppercase();
     let mut current_url = url.to_string();
     let mut current_body = body.map(str::to_string);
@@ -144,6 +155,7 @@ pub fn request_with_redirects(
             &current_url,
             current_body.as_deref(),
             content_type,
+            extra_headers,
         )?;
 
         let is_redirect = matches!(resp.status, 301 | 302 | 303 | 307 | 308);
@@ -173,6 +185,7 @@ fn send_once(
     url: &str,
     body: Option<&str>,
     content_type: Option<&str>,
+    extra_headers: Option<&HashMap<String, String>>,
 ) -> Result<HttpResponse> {
     let (host, port, target) = split_host_port(url)?;
     let addr = format!("{host}:{port}");
@@ -191,6 +204,18 @@ fn send_once(
     if !cookie_header.is_empty() {
         req.push_str(&format!("Cookie: {cookie_header}\r\n"));
     }
+
+    // Headers extras (exceto Content-Type e Content-Length que tratamos abaixo)
+    if let Some(headers) = extra_headers {
+        for (k, v) in headers {
+            let key_lower = k.to_ascii_lowercase();
+            if key_lower == "content-type" || key_lower == "content-length" || key_lower == "host" || key_lower == "cookie" {
+                continue;
+            }
+            req.push_str(&format!("{k}: {v}\r\n"));
+        }
+    }
+
     if !payload.is_empty() {
         let ctype = content_type.unwrap_or("application/x-www-form-urlencoded");
         req.push_str(&format!("Content-Type: {ctype}\r\n"));
@@ -255,6 +280,18 @@ pub fn request_https_with_ca(
     content_type: Option<&str>,
     ca_cert_path: Option<&std::path::Path>,
 ) -> Result<HttpResponse> {
+    request_https_with_ca_headers(jar, method, url, body, content_type, None, ca_cert_path)
+}
+
+pub fn request_https_with_ca_headers(
+    jar: &CookieJar,
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    content_type: Option<&str>,
+    extra_headers: Option<&HashMap<String, String>>,
+    ca_cert_path: Option<&std::path::Path>,
+) -> Result<HttpResponse> {
     let mut cmd = std::process::Command::new("curl.exe");
     cmd.args(["-sS", "-i", "-L", "--max-redirs", "5", "-X", &method.to_ascii_uppercase()]);
 
@@ -271,6 +308,16 @@ pub fn request_https_with_ca(
     let cookie_header = jar.cookie_header(url, true, false, method.eq_ignore_ascii_case("GET"))?;
     if !cookie_header.is_empty() {
         cmd.arg("-H").arg(format!("Cookie: {cookie_header}"));
+    }
+
+    if let Some(headers) = extra_headers {
+        for (k, v) in headers {
+            let key_lower = k.to_ascii_lowercase();
+            if key_lower == "content-type" || key_lower == "cookie" {
+                continue;
+            }
+            cmd.arg("-H").arg(format!("{k}: {v}"));
+        }
     }
 
     if let Some(payload) = body {
