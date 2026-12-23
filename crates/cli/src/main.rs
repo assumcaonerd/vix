@@ -1,4 +1,4 @@
-﻿mod mcp;
+mod mcp;
 
 use std::env;
 use std::fs;
@@ -8,7 +8,7 @@ use std::process;
 
 use cdp_server::serve_forever;
 use mcp::{
-    extract_clean_text, extract_links, serve_mcp_stdio, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINKS,
+    extract_clean_text, extract_links, serve_mcp_http, serve_mcp_stdio, DEFAULT_MAX_CHARS, DEFAULT_MAX_LINKS,
 };
 use net_client::http::{
     identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse,
@@ -158,7 +158,7 @@ fn run() -> Result<(), String> {
     let jar = CookieJar::new(store);
 
     if cfg.command[0] == "mcp" {
-        return serve_mcp_stdio(jar, cfg.ca_cert.as_deref());
+        let mut use_http = false; let mut port: u16 = 8787; let mut idx = 1usize; while idx < cfg.command.len() { match cfg.command[idx].as_str() { "--http" => { use_http = true; idx += 1; } "--port" => { let v = cfg.command.get(idx + 1).ok_or("faltou a porta apos --port")?; port = v.parse().map_err(|_| "porta invalida")?; idx += 2; } other => return Err(format!("opcao invalida em mcp: {other}")), } } if use_http { return serve_mcp_http(port, jar, cfg.ca_cert.as_deref()); } return serve_mcp_stdio(jar, cfg.ca_cert.as_deref());
     }
 
     match cfg.command[0].as_str() {

@@ -133,6 +133,11 @@ O servidor MCP expoe quatro ferramentas sobre o mesmo perfil persistente:
 - **vix_state**: lista cookies e origens de localStorage salvos no perfil.
 
 Copie o modelo pronto em examples/mcp_config.json para .mcp.json (Claude Code) ou %APPDATA%\Claude\claude_desktop_config.json (Claude Desktop), ajustando o caminho do binario e da pasta --profile.
+
+Para usar no Claude online (claude.ai), voce pode copiar o texto limpo para a area de transferencia (vix text <url> --selector main | clip) ou subir o servidor MCP sobre HTTP protegido por VIX_MCP_TOKEN atras de um tunel HTTPS:
+
+    $env:VIX_MCP_TOKEN = "troque-este-token"
+    vix --profile .\perfil mcp --http --port 8787
 ## Integração em Python com Playwright
 
 O repositório já inclui o exemplo em `examples/playwright_cdp.py`. Ele conecta ao Vix via CDP na porta 9222, adiciona um cookie e confirma a persistência no perfil.

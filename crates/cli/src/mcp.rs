@@ -478,3 +478,169 @@ fn call_tool(
         other => (Err(format!("ferramenta MCP desconhecida: {other}")), jar),
     }
 }
+
+fn is_mcp_authorized(headers_raw: &str, path: &str) -> bool {
+    let expected = match std::env::var("VIX_MCP_TOKEN") {
+        Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
+        _ => return true,
+    };
+    let bearer = format!("bearer {}", expected.to_ascii_lowercase());
+    for line in headers_raw.lines() {
+        if let Some((k, v)) = line.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("authorization")
+                && v.trim().to_ascii_lowercase() == bearer
+            {
+                return true;
+            }
+        }
+    }
+    if let Some((_, query)) = path.split_once('?') {
+        for pair in query.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                if k == "token" && v == expected {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub fn serve_mcp_http(port: u16, jar: CookieJar, ca_cert: Option<&Path>) -> Result<(), String> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", port))
+        .map_err(|e| format!("falha ao abrir 127.0.0.1:{port}: {e}"))?;
+    println!("Vix MCP HTTP ouvindo em http://127.0.0.1:{port}/mcp");
+    let mut jar_opt = Some(jar);
+
+    for stream_res in listener.incoming() {
+        let mut stream = match stream_res {
+            Ok(s) => s,
+            Err(_) => continue,
+        };
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+        let mut buf = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let header_end = loop {
+            match std::io::Read::read(&mut stream, &mut chunk) {
+                Ok(0) => break None,
+                Ok(n) => {
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break Some(pos + 4);
+                    }
+                    if buf.len() > 65_536 {
+                        break None;
+                    }
+                }
+                Err(_) => break None,
+            }
+        };
+        let Some(h_end) = header_end else { continue };
+        let headers_raw = String::from_utf8_lossy(&buf[..h_end]).to_string();
+        let first_line = headers_raw.lines().next().unwrap_or("");
+        let mut parts = first_line.split_whitespace();
+        let http_method = parts.next().unwrap_or("");
+        let full_path = parts.next().unwrap_or("/");
+        let route = full_path.split('?').next().unwrap_or("/");
+
+        if http_method.eq_ignore_ascii_case("OPTIONS") {
+            let cors = "HTTP/1.1 204 No Content\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type, Authorization\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(cors.as_bytes());
+            continue;
+        }
+        if !is_mcp_authorized(&headers_raw, full_path) {
+            let body = r#"{"error":"unauthorized"}"#;
+            let resp = format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = stream.write_all(resp.as_bytes());
+            continue;
+        }
+        if !http_method.eq_ignore_ascii_case("POST") || (route != "/mcp" && route != "/") {
+            let body = r#"{"error":"not found"}"#;
+            let resp = format!("HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let _ = stream.write_all(resp.as_bytes());
+            continue;
+        }
+
+        let mut content_len: usize = 0;
+        for line in headers_raw.lines() {
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("content-length") {
+                    content_len = v.trim().parse().unwrap_or(0);
+                }
+            }
+        }
+        while buf.len() - h_end < content_len {
+            match std::io::Read::read(&mut stream, &mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            }
+        }
+        let body_end = (h_end + content_len).min(buf.len());
+        let body_str = String::from_utf8_lossy(&buf[h_end..body_end]).to_string();
+        let req: Value = match serde_json::from_str(body_str.trim()) {
+            Ok(v) => v,
+            Err(err) => {
+                let err_body = json!({
+                    "jsonrpc": "2.0",
+                    "id": Value::Null,
+                    "error": { "code": -32700, "message": format!("JSON invalido: {err}") }
+                }).to_string();
+                let resp = format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{err_body}", err_body.len());
+                let _ = stream.write_all(resp.as_bytes());
+                continue;
+            }
+        };
+        let Some(id) = req.get("id").filter(|v| !v.is_null()).cloned() else {
+            let resp = "HTTP/1.1 202 Accepted\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = stream.write_all(resp.as_bytes());
+            continue;
+        };
+
+        let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = req.get("params").cloned().unwrap_or_else(|| json!({}));
+        let reply = match method {
+            "initialize" => {
+                let proto = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2024-11-05");
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": id,
+                    "result": {
+                        "protocolVersion": proto,
+                        "capabilities": { "tools": {} },
+                        "serverInfo": { "name": "vix", "version": "0.6.5" },
+                        "instructions": "Para economizar tokens em toda navegacao web, prefira as ferramentas do Vix: use vix_links antes de abrir paginas desconhecidas, depois vix_fetch_text passando selector (ex.: main ou article) e max_chars enxuto, e vix_post para manter sessoes autenticadas no perfil persistente."
+                    }
+                })
+            }
+            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+            "tools/list" => json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "tools": [
+                        { "name": "vix_fetch_text", "description": "Busca uma URL e retorna titulo e texto limpo truncado.", "inputSchema": { "type": "object", "properties": { "url": { "type": "string" }, "max_chars": { "type": "integer", "default": DEFAULT_MAX_CHARS }, "selector": { "type": "string" } }, "required": ["url"] } },
+                        { "name": "vix_links", "description": "Lista texto ancora e URL absoluta dos links.", "inputSchema": { "type": "object", "properties": { "url": { "type": "string" }, "max_links": { "type": "integer", "default": DEFAULT_MAX_LINKS }, "selector": { "type": "string" } }, "required": ["url"] } },
+                        { "name": "vix_post", "description": "Envia POST mantendo cookies no perfil.", "inputSchema": { "type": "object", "properties": { "url": { "type": "string" }, "body": { "type": "string", "default": "" }, "content_type": { "type": "string", "default": "application/x-www-form-urlencoded" }, "max_chars": { "type": "integer", "default": DEFAULT_MAX_CHARS }, "selector": { "type": "string" } }, "required": ["url"] } },
+                        { "name": "vix_state", "description": "Lista cookies e origens de localStorage salvos no perfil.", "inputSchema": { "type": "object", "properties": {} } }
+                    ]
+                }
+            }),
+            "tools/call" => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+                let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+                let current_jar = jar_opt.take().ok_or("CookieJar indisponivel")?;
+                let (tool_res, next_jar) = call_tool(name, &args, current_jar, ca_cert);
+                jar_opt = Some(next_jar);
+                match tool_res {
+                    Ok(text) => json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": text }], "isError": false } }),
+                    Err(msg) => json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": msg }], "isError": true } }),
+                }
+            }
+            other => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("metodo MCP nao suportado: {other}") } }),
+        };
+        let out = reply.to_string();
+        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{out}", out.len());
+        let _ = stream.write_all(resp.as_bytes());
+    }
+    Ok(())
+}
