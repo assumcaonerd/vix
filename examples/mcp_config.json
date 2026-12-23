@@ -1,0 +1,8 @@
+﻿{
+  "mcpServers": {
+    "vix": {
+      "command": "vix",
+      "args": ["--profile", "./vix-perfil-claude", "mcp"]
+    }
+  }
+}
