@@ -1,5 +1,6 @@
 #[cfg(feature = "js-v8")]
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::Once;
 
 #[cfg(feature = "js-v8")]
@@ -47,6 +48,19 @@ fn resolve_url(base: &str, relative: &str) -> String {
 }
 
 #[cfg(feature = "js-v8")]
+fn parse_headers_json(raw: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(raw) {
+        for (k, v) in obj {
+            if let Some(s) = v.as_str() {
+                map.insert(k.to_ascii_lowercase(), s.to_string());
+            }
+        }
+    }
+    map
+}
+
+#[cfg(feature = "js-v8")]
 fn native_fetch_callback(
     scope: &mut v8::HandleScope,
     args: v8::FunctionCallbackArguments,
@@ -55,6 +69,10 @@ fn native_fetch_callback(
     let url = args.get(0).to_rust_string_lossy(scope);
     let method = args.get(1).to_rust_string_lossy(scope);
     let body = args.get(2).to_rust_string_lossy(scope);
+    let headers_json = args.get(3).to_rust_string_lossy(scope);
+
+    let headers = parse_headers_json(&headers_json);
+    let content_type = headers.get("content-type").map(|s| s.as_str());
 
     let (base_url, jar_ptr) = CURRENT_FETCH.with(|c| {
         c.borrow().as_ref().map(|(b, p)| (b.clone(), *p)).unwrap_or_default()
@@ -66,28 +84,48 @@ fn native_fetch_callback(
     let status_key = v8::String::new(scope, "status").unwrap();
     let body_key = v8::String::new(scope, "body").unwrap();
     let ok_key = v8::String::new(scope, "ok").unwrap();
+    let headers_key = v8::String::new(scope, "headers").unwrap();
 
-    let (status, body_text, ok) = if jar_ptr.is_null() {
-        (0u16, String::new(), false)
+    let (status, body_text, ok, resp_headers) = if jar_ptr.is_null() {
+        (0u16, String::new(), false, Vec::new())
     } else {
         let jar = unsafe { &*jar_ptr };
         let resp = if abs_url.to_ascii_lowercase().starts_with("https://") {
-            request_https_with_ca(jar, &method, &abs_url, Some(&body), None, None)
+            request_https_with_ca(jar, &method, &abs_url, Some(&body), content_type, None)
         } else {
-            request_with_redirects(jar, &method, &abs_url, Some(&body), None, 5)
+            request_with_redirects(jar, &method, &abs_url, Some(&body), content_type, 5)
         };
         match resp {
             Ok(r) => {
                 let ok = r.status >= 200 && r.status < 300;
-                (r.status, r.body, ok)
+                (r.status, r.body, ok, r.headers)
             }
-            Err(_) => (0, String::new(), false),
+            Err(_) => (0, String::new(), false, Vec::new()),
         }
     };
 
     result_obj.set(scope, status_key.into(), v8::Number::new(scope, status as f64).into());
     result_obj.set(scope, body_key.into(), v8::String::new(scope, &body_text).unwrap().into());
     result_obj.set(scope, ok_key.into(), v8::Boolean::new(scope, ok).into());
+
+    // Monta objeto de headers de resposta (case-insensitive via get)
+    let headers_obj = v8::Object::new(scope);
+    for (k, v) in &resp_headers {
+        if let (Some(key), Some(val)) = (
+            v8::String::new(scope, k),
+            v8::String::new(scope, v),
+        ) {
+            headers_obj.set(scope, key.into(), val.into());
+        }
+    }
+    // Adiciona método get simples
+    let get_src = v8::String::new(scope, "function(name) { return this[name.toLowerCase()] || this[name] || null; }").unwrap();
+    if let Some(get_fn) = v8::Script::compile(scope, get_src, None).and_then(|s| s.run(scope)) {
+        if let Some(get_key) = v8::String::new(scope, "get") {
+            headers_obj.set(scope, get_key.into(), get_fn);
+        }
+    }
+    result_obj.set(scope, headers_key.into(), headers_obj.into());
 
     let resolver = v8::PromiseResolver::new(scope).unwrap();
     let promise = resolver.get_promise(scope);
@@ -98,7 +136,7 @@ fn native_fetch_callback(
 #[cfg(feature = "js-v8")]
 impl PageContext {
     /// Avalia JavaScript no V8. `fetch()` executa a requisição real usando o CookieJar
-    /// do perfil e devolve uma Promise com status e corpo reais.
+    /// do perfil, aceita `init.headers` e devolve status, body e headers reais.
     pub fn eval_js(&self, source: &str) -> Result<String> {
         ensure_v8();
         let identity = self.jar().store().ensure_identity()?;
@@ -115,7 +153,6 @@ impl PageContext {
         }
         let initial_local_json = serde_json::to_string(&initial_local).unwrap_or_else(|_| "{}".into());
 
-        // Disponibiliza jar + base URL para o callback nativo
         CURRENT_FETCH.with(|c| {
             *c.borrow_mut() = Some((page_url.clone(), self.jar() as *const CookieJar));
         });
@@ -175,10 +212,22 @@ impl PageContext {
                 const url = String(input); \
                 const method = (init && init.method) ? String(init.method).toUpperCase() : 'GET'; \
                 const body = (init && init.body) ? String(init.body) : ''; \
-                return globalThis.__vixNativeFetch(url, method, body).then(function(res) {{ \
+                let headers = {{}}; \
+                if (init && init.headers) {{ \
+                    if (init.headers instanceof Headers) {{ \
+                        init.headers.forEach((v, k) => {{ headers[k] = v; }}); \
+                    }} else if (Array.isArray(init.headers)) {{ \
+                        init.headers.forEach(([k, v]) => {{ headers[k] = v; }}); \
+                    }} else {{ \
+                        headers = init.headers; \
+                    }} \
+                }} \
+                const headersJson = JSON.stringify(headers); \
+                return globalThis.__vixNativeFetch(url, method, body, headersJson).then(function(res) {{ \
                     return {{
                         status: res.status || 0, \
                         ok: !!res.ok, \
+                        headers: res.headers || {{}}, \
                         text: function() {{ return Promise.resolve(res.body || ''); }}, \
                         json: function() {{ try {{ return Promise.resolve(JSON.parse(res.body || 'null')); }} catch(e) {{ return Promise.resolve(null); }} }} \
                     }}; \
@@ -211,7 +260,6 @@ impl PageContext {
         })?;
         let output = value.to_rust_string_lossy(scope);
 
-        // Processa operações de storage/cookie
         let ops_src = v8::String::new(scope, "JSON.stringify(globalThis.__vixOps)").unwrap();
         let ops_script = v8::Script::compile(scope, ops_src, None).unwrap();
         if let Some(ops_val) = ops_script.run(scope) {
@@ -262,7 +310,6 @@ impl PageContext {
             }
         }
 
-        // Limpa o contexto do fetch
         CURRENT_FETCH.with(|c| *c.borrow_mut() = None);
 
         Ok(output)
