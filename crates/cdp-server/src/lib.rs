@@ -326,7 +326,7 @@ fn handle_client(
         let body = json!({
             "Browser": "Vix/0.1.0",
             "Protocol-Version": "1.3",
-            "User-Agent": session.lock().unwrap_or_else(|e| e.into_inner()).jar.store().ensure_identity().map(|id| id.user_agent).unwrap_or_else(|_| "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Vix/0.1.0".to_string()),
+            "User-Agent": session.lock().unwrap_or_else(|e| e.into_inner()).jar.as_ref().unwrap().store().ensure_identity().map(|id| id.user_agent).unwrap_or_else(|_| "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Vix/0.1.0".to_string()),
             "webSocketDebuggerUrl": format!("ws://127.0.0.1:{port}/devtools/browser")
         })
         .to_string();
