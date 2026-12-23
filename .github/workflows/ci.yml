@@ -1,4 +1,4 @@
-﻿name: CI
+name: CI
 
 on:
   push:
@@ -8,20 +8,31 @@ on:
 
 jobs:
   test:
+    name: Test (workspace)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
-      - run: cargo build -p cli
-      - run: python3 scripts/test_cdp_persist.py target/debug/vix
+        with:
+          shared-key: vix-workspace
+      - name: cargo test --workspace
+        run: cargo test --workspace
+      - name: cargo build -p cli
+        run: cargo build -p cli
+      - name: Teste CDP persist
+        run: python3 scripts/test_cdp_persist.py target/debug/vix
 
   check-v8:
+    name: Check js-v8
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p dom-runtime --features js-v8
-      - run: cargo check -p cdp-server --features js-v8
+        with:
+          shared-key: vix-v8
+      - name: cargo test js-v8
+        run: cargo test -p dom-runtime --features js-v8
+      - name: cargo check cdp-server js-v8
+        run: cargo check -p cdp-server --features js-v8
