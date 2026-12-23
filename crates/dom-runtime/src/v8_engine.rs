@@ -176,11 +176,22 @@ impl PageContext {
                 userAgent: {ua:?}, \
                 platform: {platform:?}, \
                 language: {locale:?}, \
-                languages: [{locale:?}], \
+                languages: [{locale:?}, 'en-US', 'en'], \
                 hardwareConcurrency: {cores}, \
-                deviceMemory: {mem} \
+                deviceMemory: {mem}, \
+                webdriver: false, \
+                maxTouchPoints: 0, \
+                vendor: 'Google Inc.', \
+                appVersion: {ua:?}.replace('Mozilla/', '') \
             }}); \
-            globalThis.screen = Object.freeze({{ width: {w}, height: {h} }}); \
+            globalThis.screen = Object.freeze({{ \
+                width: {w}, \
+                height: {h}, \
+                availWidth: {w}, \
+                availHeight: {h} - 40, \
+                colorDepth: 24, \
+                pixelDepth: 24 \
+            }}); \
             globalThis.document = {{ \
                 title: {title:?}, \
                 get cookie() {{ return globalThis.__vixCookieJar; }}, \
