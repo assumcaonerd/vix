@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-v0.5.0}"
+VERSION="${1:-v0.6.0}"
 INSTALL_DIR="${HOME}/.local/bin"
 PROFILE_DIR="${HOME}/.vix-claude-profile"
 BIN_PATH="${INSTALL_DIR}/vix"

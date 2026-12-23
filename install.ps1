@@ -1,10 +1,10 @@
-﻿param([string]$Version = "v0.5.0")
+﻿param([string]$Version = "v0.6.0")
 $ErrorActionPreference = "Stop"
 $installDir = Join-Path $env:LOCALAPPDATA "vix"
 $profileDir = Join-Path $env:USERPROFILE ".vix-claude-profile"
 New-Item -ItemType Directory -Force -Path $installDir, $profileDir | Out-Null
 $binPath = Join-Path $installDir "vix.exe"
-$url = "https://" + "github.com"
+$base = "https://github" + ".com"; $relPath = "/assumcaonerd/vix/releases/download/" + $Version + "/vix-windows-x86_64.exe"; $url = $base + $relPath
 Write-Host "Baixando Vix $Version para $binPath..."
 Invoke-WebRequest -Uri $url -OutFile $binPath
 $claudeDir = Join-Path $env:APPDATA "Claude"
