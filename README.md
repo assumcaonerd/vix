@@ -125,6 +125,8 @@ O script conecta em `http://127.0.0.1:9222`, obtém o contexto existente e adici
 
 ## Uso opcional do motor V8
 
-A feature `js-v8` habilita um motor JavaScript (V8) no contexto de página. Com ela, `document.cookie`, `localStorage` e `sessionStorage` já persistem no perfil (respeitando isolamento de HttpOnly e as regras de cookies). Chamadas `fetch()` em JavaScript entram na próxima etapa e ainda não estão implementadas nesta versão.
+A feature `js-v8` habilita um motor JavaScript (V8) no contexto de página. Com ela, `document.cookie`, `localStorage`, `sessionStorage` e chamadas `fetch()` compartilham a mesma sessão persistente do perfil (cookies enviados e recebidos seguem as regras do CookieJar).
+
+O `fetch` devolve uma Promise com `status`, `ok`, `text()` e `json()`. A persistência de cookies continua sendo aplicada automaticamente.
 
 Compile ou use o binário Linux que já inclui a feature. No uso via CDP ou no contexto de página, o JavaScript enxerga e atualiza o mesmo armazenamento de cookies e web storage que os comandos `get`/`post` e o servidor CDP utilizam.
