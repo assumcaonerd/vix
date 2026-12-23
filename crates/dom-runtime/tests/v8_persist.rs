@@ -59,7 +59,7 @@ fn fetch_returns_status_headers_and_ok_against_local_server() {
     let url = format!("http://127.0.0.1:{port}");
     let jar = CookieJar::new(ProfileStore::open(&dir, false).unwrap());
     let page = PageContext::new(&url, "<title>Fetch</title>", jar).unwrap();
-    let js = format!("const res = await fetch('http://127.0.0.1:{port}/teste', {{ method: 'GET', headers: {{ 'X-Vix-Test': 'cabecalho-ok', 'Accept': 'application/json' }} }}); typeof res.status + '|' + typeof res.headers.get + '|' + (res.ok === false || res.ok === true)");
+    let js = format!("(async () => {{ const res = await fetch('http://127.0.0.1:{port}/teste', {{ method: 'GET', headers: {{ 'X-Vix-Test': 'cabecalho-ok', 'Accept': 'application/json' }} }}); return typeof res.status + '|' + typeof res.headers.get + '|' + (res.ok === false || res.ok === true); }})()");
     let out = page.eval_js(&js).unwrap();
     let _ = srv.join();
     assert!(out.starts_with("number|function|true"), "formato inesperado: {out}");
