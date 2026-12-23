@@ -1,4 +1,4 @@
-﻿#[cfg(feature = "js-v8")]
+#[cfg(feature = "js-v8")]
 use std::cell::RefCell;
 
 #[cfg(feature = "js-v8")]
@@ -69,7 +69,7 @@ fn native_fetch_callback(
     let headers_json = args.get(3).to_rust_string_lossy(scope);
 
     let mut headers = parse_headers_json(&headers_json);
-    let content_type = headers.get("content-type").map(|s| s.as_str());
+    let content_type = headers.get("content-type").cloned();
 
     let (base_url, jar_ptr) = CURRENT_FETCH.with(|c| {
         c.borrow().as_ref().map(|(b, p)| (b.clone(), *p)).unwrap_or_default()
@@ -97,9 +97,9 @@ fn native_fetch_callback(
 
         let extra = if headers.is_empty() { None } else { Some(&headers) };
         let resp = if abs_url.to_ascii_lowercase().starts_with("https://") {
-            request_https_with_ca_headers(jar, &method, &abs_url, Some(&body), content_type, extra, None)
+            request_https_with_ca_headers(jar, &method, &abs_url, Some(&body), content_type.as_deref(), extra, None)
         } else {
-            request_with_redirects_headers(jar, &method, &abs_url, Some(&body), content_type, extra, 5)
+            request_with_redirects_headers(jar, &method, &abs_url, Some(&body), content_type.as_deref(), extra, 5)
         };
         match resp {
             Ok(r) => {
