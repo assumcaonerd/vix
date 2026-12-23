@@ -129,4 +129,16 @@ A feature `js-v8` habilita um motor JavaScript (V8) no contexto de página. Com 
 
 O `fetch` devolve uma Promise com `status`, `ok`, `text()` e `json()`. A persistência de cookies continua sendo aplicada automaticamente.
 
+### Exemplo de `fetch`
+
+```javascript
+// Exemplo de código que pode ser avaliado no contexto de página com js-v8
+const res = await fetch("https://exemplo.com/api/dados");
+console.log(res.status);
+const texto = await res.text();
+const json = await res.json(); // se a resposta for JSON
+```
+
+O mesmo perfil usado nos comandos `get`/`post` e no servidor CDP é reutilizado pelo `fetch`, incluindo cookies de sessão e identidade fixa.
+
 Compile ou use o binário Linux que já inclui a feature. No uso via CDP ou no contexto de página, o JavaScript enxerga e atualiza o mesmo armazenamento de cookies e web storage que os comandos `get`/`post` e o servidor CDP utilizam.
