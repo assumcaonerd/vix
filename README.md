@@ -29,12 +29,12 @@ O workspace reúne cinco crates:
 
 ## Instalação
 
-### Binários da tag v0.6.3
+### Binários da tag v0.6.4
 
-Dois binários estão publicados na release [v0.6.3](https://github.com/assumcaonerd/vix/releases/tag/v0.6.3):
+Dois binários estão publicados na release [v0.6.4](https://github.com/assumcaonerd/vix/releases/tag/v0.6.4):
 
-- Windows 64 bits: [vix-windows-x86_64.exe](https://github.com/assumcaonerd/vix/releases/download/v0.6.3/vix-windows-x86_64.exe)
-- Linux 64 bits com suporte a V8: [vix-linux-x86_64-v8](https://github.com/assumcaonerd/vix/releases/download/v0.6.3/vix-linux-x86_64-v8)
+- Windows 64 bits: [vix-windows-x86_64.exe](https://github.com/assumcaonerd/vix/releases/download/v0.6.4/vix-windows-x86_64.exe)
+- Linux 64 bits com suporte a V8: [vix-linux-x86_64-v8](https://github.com/assumcaonerd/vix/releases/download/v0.6.4/vix-linux-x86_64-v8)
 
 Baixe o arquivo correspondente à sua plataforma, dê permissão de execução no Linux (`chmod +x vix-linux-x86_64-v8`) e coloque o binário no `PATH` ou invoque-o pelo caminho completo.
 

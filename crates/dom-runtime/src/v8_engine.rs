@@ -116,9 +116,9 @@ fn native_fetch_callback(
         }
     };
 
-    result_obj.set(scope, status_key.into(), v8::Number::new(scope, status as f64).into());
-    result_obj.set(scope, body_key.into(), v8::String::new(scope, &body_text).unwrap().into());
-    result_obj.set(scope, ok_key.into(), v8::Boolean::new(scope, ok).into());
+    let status_val = v8::Number::new(scope, status as f64); result_obj.set(scope, status_key.into(), status_val.into());
+    let body_val = v8::String::new(scope, &body_text).unwrap(); result_obj.set(scope, body_key.into(), body_val.into());
+    let ok_val = v8::Boolean::new(scope, ok); result_obj.set(scope, ok_key.into(), ok_val.into());
 
     let headers_obj = v8::Object::new(scope);
     for (k, v) in &resp_headers {
