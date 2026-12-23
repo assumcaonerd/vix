@@ -5,10 +5,11 @@ edition.workspace = true
 
 [features]
 default = []
-js-v8 = ["dep:v8"]
+js-v8 = ["dep:v8", "dep:serde_json"]
 
 [dependencies]
 net-client = { path = "../net-client" }
 profile-store = { path = "../profile-store" }
+serde_json = { version = "1", optional = true }
 thiserror = "2"
 v8 = { version = "130", optional = true }
