@@ -12,6 +12,16 @@ use serde_json::{json, Value};
 pub const DEFAULT_MAX_CHARS: usize = 8_000;
 pub const DEFAULT_MAX_LINKS: usize = 40;
 
+pub fn decode_html_entities(input: &str) -> String {
+    input
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
 pub fn truncate_chars(text: &str, max_chars: usize) -> String {
     let mut chars = text.chars();
     let head: String = chars.by_ref().take(max_chars).collect();
@@ -91,7 +101,7 @@ pub fn extract_clean_text(
             } else {
                 format!("# {title}\n\n{body}")
             };
-            let cleaned = truncate_chars(&combined, max_chars);
+            let cleaned = truncate_chars(&decode_html_entities(&combined), max_chars);
             (cleaned, page.into_jar())
         }
         Err(_) => panic!("URL invalida apos resposta HTTP: {url}"),
@@ -186,7 +196,7 @@ pub fn extract_links(
         let inner = &scoped[inner_start..inner_start + close_rel];
         pos = inner_start + close_rel + 4;
 
-        let Some(raw_href) = extract_href_attr(attrs) else {
+        let Some(raw_href) = extract_href_attr(attrs).map(|h| decode_html_entities(&h)) else {
             continue;
         };
         let Some(resolved) = resolve_link_url(base_url, &raw_href) else {
@@ -195,7 +205,7 @@ pub fn extract_links(
         if !seen.insert(resolved.clone()) {
             continue;
         }
-        let label = strip_inline_tags(inner);
+        let label = decode_html_entities(&strip_inline_tags(inner));
         let entry = if label.is_empty() {
             format!("- {resolved}")
         } else {
@@ -278,7 +288,7 @@ pub fn serve_mcp_stdio(jar: CookieJar, ca_cert: Option<&Path>) -> Result<(), Str
                     "result": {
                         "protocolVersion": proto,
                         "capabilities": { "tools": {} },
-                        "serverInfo": { "name": "vix", "version": "0.5.0" }, "instructions": "Para economizar tokens em toda navegacao web, prefira as ferramentas do Vix: use vix_links antes de abrir paginas desconhecidas, depois vix_fetch_text passando selector (ex.: main ou article) e max_chars enxuto, e vix_post para manter sessoes autenticadas no perfil persistente."
+                        "serverInfo": { "name": "vix", "version": "0.6.0" }, "instructions": "Para economizar tokens em toda navegacao web, prefira as ferramentas do Vix: use vix_links antes de abrir paginas desconhecidas, depois vix_fetch_text passando selector (ex.: main ou article) e max_chars enxuto, e vix_post para manter sessoes autenticadas no perfil persistente."
                     }
                 })
             }
