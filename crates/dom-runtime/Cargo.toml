@@ -3,7 +3,12 @@ name = "dom-runtime"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+js-v8 = ["dep:v8"]
+
 [dependencies]
 net-client = { path = "../net-client" }
 profile-store = { path = "../profile-store" }
 thiserror = "2"
+v8 = { version = "130", optional = true }
