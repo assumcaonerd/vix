@@ -40,10 +40,10 @@ fn persists_js_mutations_and_keeps_profile_identity_across_restart() {
 
 #[test]
 fn fetch_returns_status_headers_and_ok_against_local_server() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap(); listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
     let srv = thread::spawn(move || {
-        if let Ok((mut sock, _)) = listener.accept() {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3); let accepted = loop { match listener.accept() { Ok(pair) => break Some(pair), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && std::time::Instant::now() < deadline => thread::sleep(std::time::Duration::from_millis(20)), _ => break None } }; if let Some((mut sock, _)) = accepted { let _ = sock.set_read_timeout(Some(std::time::Duration::from_secs(2)));
             let mut reader = BufReader::new(sock.try_clone().unwrap());
             let mut line = String::new();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
