@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::{DomError, PageContext, Result};
 
 #[cfg(feature = "js-v8")]
-use net_client::http::{request_https_with_ca, request_with_redirects};
+use net_client::http::{request_https_with_ca_headers, request_with_redirects_headers};
 use net_client::CookieJar;
 
 #[cfg(feature = "js-v8")]
@@ -90,10 +90,11 @@ fn native_fetch_callback(
         (0u16, String::new(), false, Vec::new())
     } else {
         let jar = unsafe { &*jar_ptr };
+        let extra = if headers.is_empty() { None } else { Some(&headers) };
         let resp = if abs_url.to_ascii_lowercase().starts_with("https://") {
-            request_https_with_ca(jar, &method, &abs_url, Some(&body), content_type, None)
+            request_https_with_ca_headers(jar, &method, &abs_url, Some(&body), content_type, extra, None)
         } else {
-            request_with_redirects(jar, &method, &abs_url, Some(&body), content_type, 5)
+            request_with_redirects_headers(jar, &method, &abs_url, Some(&body), content_type, extra, 5)
         };
         match resp {
             Ok(r) => {
@@ -108,7 +109,6 @@ fn native_fetch_callback(
     result_obj.set(scope, body_key.into(), v8::String::new(scope, &body_text).unwrap().into());
     result_obj.set(scope, ok_key.into(), v8::Boolean::new(scope, ok).into());
 
-    // Monta objeto de headers de resposta (case-insensitive via get)
     let headers_obj = v8::Object::new(scope);
     for (k, v) in &resp_headers {
         if let (Some(key), Some(val)) = (
@@ -118,7 +118,6 @@ fn native_fetch_callback(
             headers_obj.set(scope, key.into(), val.into());
         }
     }
-    // Adiciona método get simples
     let get_src = v8::String::new(scope, "function(name) { return this[name.toLowerCase()] || this[name] || null; }").unwrap();
     if let Some(get_fn) = v8::Script::compile(scope, get_src, None).and_then(|s| s.run(scope)) {
         if let Some(get_key) = v8::String::new(scope, "get") {
@@ -136,7 +135,7 @@ fn native_fetch_callback(
 #[cfg(feature = "js-v8")]
 impl PageContext {
     /// Avalia JavaScript no V8. `fetch()` executa a requisição real usando o CookieJar
-    /// do perfil, aceita `init.headers` e devolve status, body e headers reais.
+    /// do perfil, aceita `init.headers` arbitrários e devolve status, body e headers reais.
     pub fn eval_js(&self, source: &str) -> Result<String> {
         ensure_v8();
         let identity = self.jar().store().ensure_identity()?;
