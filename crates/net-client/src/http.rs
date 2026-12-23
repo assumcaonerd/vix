@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+﻿use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 
@@ -382,4 +382,15 @@ pub fn request_https_with_ca_headers(
         headers,
         body: rest.to_string(),
     })
+}
+
+pub fn identity_headers(jar: &CookieJar) -> std::collections::HashMap<String, String> {
+    let mut headers = std::collections::HashMap::new();
+    if let Ok(id) = jar.store().ensure_identity() {
+        headers.insert("user-agent".to_string(), id.user_agent.clone());
+        for (k, v) in id.client_hints() {
+            headers.insert(k.to_ascii_lowercase(), v);
+        }
+    }
+    headers
 }

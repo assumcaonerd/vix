@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::process;
 
 use cdp_server::serve_forever;
-use net_client::http::{request_https_with_ca, request_with_redirects, HttpResponse};
+use net_client::http::{identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse};
 use net_client::CookieJar;
 use profile_store::{ProfileStore, StorageState};
 
@@ -95,9 +95,9 @@ fn send_request(
     ca_cert: Option<&std::path::Path>,
 ) -> Result<HttpResponse, String> {
     if url.to_ascii_lowercase().starts_with("https://") {
-        request_https_with_ca(jar, method, url, body, ctype, ca_cert).map_err(|e| e.to_string())
+        request_https_with_ca_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), ca_cert).map_err(|e| e.to_string())
     } else {
-        request_with_redirects(jar, method, url, body, ctype, 5).map_err(|e| e.to_string())
+        request_with_redirects_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), 5).map_err(|e| e.to_string())
     }
 }
 
