@@ -1,7 +1,5 @@
 ﻿#[cfg(feature = "js-v8")]
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::sync::Once;
 
 #[cfg(feature = "js-v8")]
 use serde_json::Value;
@@ -11,7 +9,6 @@ use crate::{DomError, PageContext, Result};
 
 #[cfg(feature = "js-v8")]
 use net_client::http::{request_https_with_ca_headers, request_with_redirects_headers};
-use net_client::CookieJar;
 
 #[cfg(feature = "js-v8")]
 static V8_INIT: Once = Once::new();
