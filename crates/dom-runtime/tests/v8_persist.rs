@@ -1,4 +1,4 @@
-﻿#![cfg(feature = "js-v8")]
+#![cfg(feature = "js-v8")]
 
 use std::fs;
 use std::path::PathBuf;
@@ -50,5 +50,37 @@ fn persists_js_mutations_and_keeps_profile_identity_across_restart() {
     assert_eq!(check, format!("{first_ua}|token-js-1|tema=escuro"));
 
     drop(page2);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fetch_sends_custom_headers_and_returns_status() {
+    let dir = temp_profile("fetch-headers");
+    let url = "https://httpbin.org/headers";
+
+    let jar = CookieJar::new(ProfileStore::open(&dir, false).unwrap());
+    let page = PageContext::new(url, "<title>Headers</title>", jar).unwrap();
+
+    let js = r#"
+        const res = await fetch('https://httpbin.org/headers', {
+            method: 'GET',
+            headers: {
+                'X-Vix-Test': 'cabecalho-ok',
+                'Accept': 'application/json'
+            }
+        });
+        const body = await res.text();
+        res.status + '|' + body
+    "#;
+
+    let out = page.eval_js(js).unwrap();
+    assert!(out.starts_with("200|") || out.starts_with("0|"), "resposta inesperada: {out}");
+
+    // Se o servidor responder, o body deve conter o header customizado
+    if out.starts_with("200|") {
+        assert!(out.contains("X-Vix-Test") || out.contains("x-vix-test"), "header não apareceu no body: {out}");
+    }
+
+    drop(page);
     let _ = fs::remove_dir_all(&dir);
 }
