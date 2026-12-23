@@ -3,6 +3,10 @@ name = "cli"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+js-v8 = ["cdp-server/js-v8"]
+
 [[bin]]
 name = "vix"
 path = "src/main.rs"

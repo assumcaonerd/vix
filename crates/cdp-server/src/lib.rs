@@ -3,7 +3,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
 use dom_runtime::PageContext;
-use net_client::http::request_with_redirects;
+use net_client::http::{request_https_with_ca, request_with_redirects};
 use net_client::CookieJar;
 use profile_store::{Cookie, ProfileStore};
 use serde_json::{json, Value};
@@ -173,7 +173,7 @@ impl CdpSession {
                     .jar
                     .take()
                     .ok_or((-32000, "sessão sem CookieJar ativo".to_string()))?;
-                let resp = match request_with_redirects(&jar, "GET", url, None, None, 5) {
+                let resp = match if url.to_ascii_lowercase().starts_with("https://") { request_https_with_ca(&jar, "GET", url, None, None, None) } else { request_with_redirects(&jar, "GET", url, None, None, 5) } {
                     Ok(r) => r,
                     Err(e) => {
                         self.jar = Some(jar);
