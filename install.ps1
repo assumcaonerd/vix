@@ -1,4 +1,4 @@
-param([string]$Version = "v0.6.2")
+param([string]$Version = "v0.6.3")
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $installDir = Join-Path $env:LOCALAPPDATA "vix"

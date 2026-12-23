@@ -1,4 +1,10 @@
 #[cfg(feature = "js-v8")]
+use std::collections::HashMap;
+#[cfg(feature = "js-v8")]
+use std::sync::Once;
+#[cfg(feature = "js-v8")]
+use net_client::CookieJar;
+#[cfg(feature = "js-v8")]
 use std::cell::RefCell;
 
 #[cfg(feature = "js-v8")]
