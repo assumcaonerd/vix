@@ -20,7 +20,7 @@ pub enum CdpError {
 pub type Result<T> = std::result::Result<T, CdpError>;
 
 pub struct CdpSession {
-    jar: CookieJar,
+    jar: Option<CookieJar>,
     current_url: String,
     current_title: String,
     target_id: String,
@@ -29,7 +29,7 @@ pub struct CdpSession {
 impl CdpSession {
     pub fn new(store: ProfileStore) -> Self {
         Self {
-            jar: CookieJar::new(store),
+            jar: Some(CookieJar::new(store)),
             current_url: "about:blank".to_string(),
             current_title: String::new(),
             target_id: "page-1".to_string(),
@@ -68,8 +68,7 @@ impl CdpSession {
         match method {
             "Browser.getVersion" => {
                 let id = self
-                    .jar
-                    .store()
+                    .jar.as_ref().unwrap().store()
                     .ensure_identity()
                     .map_err(|e| (-32000, e.to_string()))?;
                 Ok(json!({
@@ -116,15 +115,13 @@ impl CdpSession {
                     .ok_or((-32602, "parâmetro 'name' obrigatório".to_string()))?;
                 let domain = params.get("domain").and_then(Value::as_str);
                 let path = params.get("path").and_then(Value::as_str);
-                self.jar
-                    .store()
+                self.jar.as_ref().unwrap().store()
                     .delete_cookie(name, domain, path)
                     .map_err(|e| (-32000, e.to_string()))?;
                 Ok(json!({}))
             }
             "Network.clearBrowserCookies" | "Storage.clearCookies" => {
-                self.jar
-                    .store()
+                self.jar.as_ref().unwrap().store()
                     .clear_cookies()
                     .map_err(|e| (-32000, e.to_string()))?;
                 Ok(json!({}))
@@ -141,17 +138,14 @@ impl CdpSession {
                     } else {
                         self.current_url.as_str()
                     };
-                    let tmp = std::mem::replace(
-                        &mut self.jar,
-                        CookieJar::new(
-                            ProfileStore::open(std::env::temp_dir().join("vix-eval-tmp"), false)
-                                .map_err(|e| (-32000, e.to_string()))?,
-                        ),
-                    );
-                    let page = PageContext::new(eval_url, "", tmp)
+                    let jar = self
+                        .jar
+                        .take()
+                        .ok_or((-32000, "sessão sem CookieJar ativo".to_string()))?;
+                    let page = PageContext::new(eval_url, "", jar)
                         .map_err(|e| (-32000, e.to_string()))?;
                     let eval_res = page.eval_js(expr);
-                    self.jar = page.into_jar();
+                    self.jar = Some(page.into_jar());
                     let val = eval_res.map_err(|e| (-32000, e.to_string()))?;
                     return Ok(json!({
                         "result": {
@@ -175,21 +169,23 @@ impl CdpSession {
                     .get("url")
                     .and_then(Value::as_str)
                     .ok_or((-32602, "parâmetro 'url' obrigatório".to_string()))?;
-                let resp = request_with_redirects(&self.jar, "GET", url, None, None, 5)
-                    .map_err(|e| (-32000, e.to_string()))?;
+                let jar = self
+                    .jar
+                    .take()
+                    .ok_or((-32000, "sessão sem CookieJar ativo".to_string()))?;
+                let resp = match request_with_redirects(&jar, "GET", url, None, None, 5) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        self.jar = Some(jar);
+                        return Err((-32000, e.to_string()));
+                    }
+                };
                 self.current_url = resp.url.clone();
 
-                let dummy_store = std::mem::replace(
-                    &mut self.jar,
-                    CookieJar::new(ProfileStore::open(
-                        std::env::temp_dir().join("vix-nav-tmp"),
-                        false,
-                    ).map_err(|e| (-32000, e.to_string()))?),
-                );
-                let page = PageContext::new(&resp.url, &resp.body, dummy_store)
+                let page = PageContext::new(&resp.url, &resp.body, jar)
                     .map_err(|e| (-32000, e.to_string()))?;
                 self.current_title = page.title().unwrap_or_default();
-                self.jar = page.into_jar();
+                self.jar = Some(page.into_jar());
 
                 Ok(json!({
                     "frameId": "frame-1",
@@ -201,8 +197,7 @@ impl CdpSession {
             }
             "Network.getCookies" | "Storage.getCookies" => {
                 let state = self
-                    .jar
-                    .store()
+                    .jar.as_ref().unwrap().store()
                     .export_state()
                     .map_err(|e| (-32000, e.to_string()))?;
                 let cookies: Vec<Value> = state
