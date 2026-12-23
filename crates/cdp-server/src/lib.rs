@@ -252,7 +252,7 @@ impl CdpSession {
                         .and_then(Value::as_str)
                         .unwrap_or("Lax");
 
-                    self.jar
+                    self.jar.as_ref().unwrap()
                         .store()
                         .upsert_cookie(&Cookie {
                             name: name.to_string(),
