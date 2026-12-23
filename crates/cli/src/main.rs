@@ -129,7 +129,7 @@ fn run() -> Result<(), String> {
         let listener = TcpListener::bind(("127.0.0.1", port))
             .map_err(|e| format!("falha ao abrir 127.0.0.1:{port}: {e}"))?;
         println!("Vix CDP ouvindo em ws://127.0.0.1:{port}/devtools/browser");
-        serve_forever(&listener, store, port).map_err(|e| e.to_string())?;
+        serve_forever(&listener, store, port, cfg.ca_cert.clone()).map_err(|e| e.to_string())?;
         return Ok(());
     }
 

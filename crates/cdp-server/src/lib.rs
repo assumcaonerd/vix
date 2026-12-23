@@ -24,6 +24,7 @@ pub struct CdpSession {
     current_url: String,
     current_title: String,
     target_id: String,
+    ca_cert: Option<std::path::PathBuf>,
 }
 
 impl CdpSession {
@@ -32,7 +33,7 @@ impl CdpSession {
             jar: Some(CookieJar::new(store)),
             current_url: "about:blank".to_string(),
             current_title: String::new(),
-            target_id: "page-1".to_string(),
+            target_id: "page-1".to_string(), ca_cert: None,
         }
     }
 
@@ -173,7 +174,7 @@ impl CdpSession {
                     .jar
                     .take()
                     .ok_or((-32000, "sessão sem CookieJar ativo".to_string()))?;
-                let resp = match if url.to_ascii_lowercase().starts_with("https://") { request_https_with_ca(&jar, "GET", url, None, None, None) } else { request_with_redirects(&jar, "GET", url, None, None, 5) } {
+                let resp = match if url.to_ascii_lowercase().starts_with("https://") { request_https_with_ca(&jar, "GET", url, None, None, self.ca_cert.as_deref()) } else { request_with_redirects(&jar, "GET", url, None, None, 5) } {
                     Ok(r) => r,
                     Err(e) => {
                         self.jar = Some(jar);
@@ -289,8 +290,10 @@ pub fn serve_single_connection(
 }
 
 /// Atende múltiplas conexões sequenciais (ex.: GET /json/version seguido de WebSocket CDP).
-pub fn serve_forever(listener: &TcpListener, store: ProfileStore, port: u16) -> Result<()> {
-    let shared = Arc::new(Mutex::new(CdpSession::new(store)));
+pub fn serve_forever(listener: &TcpListener, store: ProfileStore, port: u16, ca_cert: Option<std::path::PathBuf>) -> Result<()> {
+    let mut initial = CdpSession::new(store);
+    initial.ca_cert = ca_cert;
+    let shared = Arc::new(Mutex::new(initial));
     for incoming in listener.incoming() {
         let stream = incoming?;
         let _ = handle_client(stream, &shared, port);
