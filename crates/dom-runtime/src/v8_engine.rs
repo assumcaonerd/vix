@@ -91,7 +91,7 @@ fn native_fetch_callback(
         // Injeta Client Hints do perfil se o chamador não os enviou
         if let Ok(identity) = jar.store().ensure_identity() {
             for (k, v) in identity.client_hints() {
-                headers.entry(k).or_insert(v);
+                headers.entry(k.to_ascii_lowercase()).or_insert(v);
             }
         }
 
