@@ -1,4 +1,4 @@
-﻿use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{ProfileStore, Result};
 
@@ -71,9 +71,17 @@ fn derive_identity(seed: &str) -> ProfileIdentity {
     let screens = [(1366_u32, 768_u32), (1440, 900), (1920, 1080), (2560, 1440)];
     let (screen_width, screen_height) = screens[((hash >> 8) as usize) % screens.len()];
 
+    // Versões realistas de Chrome recentes (derivadas do seed)
+    let chrome_versions = ["131.0.6778.85", "130.0.6723.117", "129.0.6668.100", "132.0.6834.83"];
+    let chrome_ver = chrome_versions[((hash >> 12) as usize) % chrome_versions.len()];
+
+    let user_agent = format!(
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_ver} Safari/537.36"
+    );
+
     ProfileIdentity {
         fingerprint_seed: seed.to_string(),
-        user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Vix/0.1.0".to_string(),
+        user_agent,
         platform: "Win32".to_string(),
         timezone: "America/Sao_Paulo".to_string(),
         locale: "pt-BR".to_string(),
