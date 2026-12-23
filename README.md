@@ -233,3 +233,13 @@ const json = await res.json(); // se a resposta for JSON
 O mesmo perfil usado nos comandos `get`/`post` e no servidor CDP é reutilizado pelo `fetch`, incluindo cookies de sessão e identidade fixa.
 
 Compile ou use o binário Linux que já inclui a feature. No uso via CDP ou no contexto de página, o JavaScript enxerga e atualiza o mesmo armazenamento de cookies e web storage que os comandos `get`/`post` e o servidor CDP utilizam.
+
+## Contribuições
+
+O Vix é open source e está aberto a crescer em áreas que ainda não fazem parte do núcleo atual:
+
+- Execução de scripts e DOM mínimo para páginas com JavaScript moderado
+- Suporte a extração de texto de PDF (local ou remoto)
+- Expansão do servidor MCP e do protocolo CDP
+
+Issues e PRs são bem-vindos.
