@@ -61,8 +61,6 @@ fn fetch_accepts_headers_and_returns_promise() {
     let jar = CookieJar::new(ProfileStore::open(&dir, false).unwrap());
     let page = PageContext::new(url, "<title>Headers</title>", jar).unwrap();
 
-    // Teste que não depende de rede externa: apenas verifica que o fetch
-    // aceita headers, retorna uma Promise e não quebra o motor.
     let js = r#"
         const res = await fetch('https://exemplo.com/nao-existe', {
             method: 'GET',
@@ -76,6 +74,36 @@ fn fetch_accepts_headers_and_returns_promise() {
 
     let out = page.eval_js(js).unwrap();
     assert!(out.starts_with("number|function|true"), "formato inesperado: {out}");
+
+    drop(page);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn navigator_has_realistic_user_agent_and_webdriver_false() {
+    let dir = temp_profile("fingerprint");
+    let url = "https://exemplo.com";
+
+    let jar = CookieJar::new(ProfileStore::open(&dir, false).unwrap());
+    let page = PageContext::new(url, "<title>FP</title>", jar).unwrap();
+
+    let out = page
+        .eval_js(
+            "navigator.userAgent + '|' + navigator.webdriver + '|' + navigator.vendor + '|' + screen.colorDepth",
+        )
+        .unwrap();
+
+    let parts: Vec<&str> = out.split('|').collect();
+    assert_eq!(parts.len(), 4, "formato inesperado: {out}");
+
+    let ua = parts[0];
+    assert!(ua.contains("Chrome/"), "UA deve conter Chrome: {ua}");
+    assert!(ua.contains("Windows NT 10.0"), "UA deve ser Windows: {ua}");
+    assert!(!ua.contains("Vix"), "UA não deve conter Vix: {ua}");
+
+    assert_eq!(parts[1], "false", "webdriver deve ser false");
+    assert_eq!(parts[2], "Google Inc.", "vendor esperado");
+    assert_eq!(parts[3], "24", "colorDepth esperado");
 
     drop(page);
     let _ = fs::remove_dir_all(&dir);
