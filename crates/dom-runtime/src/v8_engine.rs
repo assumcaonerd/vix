@@ -1,4 +1,5 @@
 #[cfg(feature = "js-v8")]
+use std::cell::RefCell;
 use std::sync::Once;
 
 #[cfg(feature = "js-v8")]
@@ -9,9 +10,15 @@ use crate::{DomError, PageContext, Result};
 
 #[cfg(feature = "js-v8")]
 use net_client::http::{request_https_with_ca, request_with_redirects};
+use net_client::CookieJar;
 
 #[cfg(feature = "js-v8")]
 static V8_INIT: Once = Once::new();
+
+#[cfg(feature = "js-v8")]
+thread_local! {
+    static CURRENT_FETCH: RefCell<Option<(String, *const CookieJar)>> = RefCell::new(None);
+}
 
 #[cfg(feature = "js-v8")]
 fn ensure_v8() {
@@ -39,72 +46,59 @@ fn resolve_url(base: &str, relative: &str) -> String {
     }
 }
 
-/// Dados necessários para o callback nativo do fetch.
-#[cfg(feature = "js-v8")]
-struct FetchContext {
-    base_url: String,
-    // O CookieJar é acessado via PageContext no momento da chamada;
-    // aqui guardamos apenas o necessário para a primeira versão síncrona.
-}
-
 #[cfg(feature = "js-v8")]
 fn native_fetch_callback(
     scope: &mut v8::HandleScope,
     args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue,
 ) {
-    let url_arg = args.get(0);
-    let method_arg = args.get(1);
-    let body_arg = args.get(2);
+    let url = args.get(0).to_rust_string_lossy(scope);
+    let method = args.get(1).to_rust_string_lossy(scope);
+    let body = args.get(2).to_rust_string_lossy(scope);
 
-    let url = url_arg.to_rust_string_lossy(scope);
-    let method = method_arg.to_rust_string_lossy(scope);
-    let body = body_arg.to_rust_string_lossy(scope);
+    let (base_url, jar_ptr) = CURRENT_FETCH.with(|c| {
+        c.borrow().as_ref().map(|(b, p)| (b.clone(), *p)).unwrap_or_default()
+    });
 
-    // Recupera o contexto via External (definido no eval_js)
-    let external = args.data();
-    let ctx_ptr = external.get_external_pointer(scope) as *const FetchContext;
-    if ctx_ptr.is_null() {
-        let err = v8::String::new(scope, "contexto de fetch ausente").unwrap();
-        rv.set(err.into());
-        return;
-    }
-    let ctx = unsafe { &*ctx_ptr };
+    let abs_url = resolve_url(&base_url, &url);
 
-    let abs_url = resolve_url(&ctx.base_url, &url);
-
-    // Nota: nesta versão o CookieJar ainda é aplicado no pós-processamento.
-    // A resposta real (status + body) é montada aqui de forma síncrona.
     let result_obj = v8::Object::new(scope);
-
     let status_key = v8::String::new(scope, "status").unwrap();
     let body_key = v8::String::new(scope, "body").unwrap();
     let ok_key = v8::String::new(scope, "ok").unwrap();
 
-    // Placeholder: a requisição real com CookieJar continua no fluxo pós-script
-    // para manter a persistência. O objeto devolvido já tem o formato esperado.
-    let status_val = v8::Number::new(scope, 200.0);
-    let body_val = v8::String::new(scope, "").unwrap();
-    let ok_val = v8::Boolean::new(scope, true);
+    let (status, body_text, ok) = if jar_ptr.is_null() {
+        (0u16, String::new(), false)
+    } else {
+        let jar = unsafe { &*jar_ptr };
+        let resp = if abs_url.to_ascii_lowercase().starts_with("https://") {
+            request_https_with_ca(jar, &method, &abs_url, Some(&body), None, None)
+        } else {
+            request_with_redirects(jar, &method, &abs_url, Some(&body), None, 5)
+        };
+        match resp {
+            Ok(r) => {
+                let ok = r.status >= 200 && r.status < 300;
+                (r.status, r.body, ok)
+            }
+            Err(_) => (0, String::new(), false),
+        }
+    };
 
-    result_obj.set(scope, status_key.into(), status_val.into());
-    result_obj.set(scope, body_key.into(), body_val.into());
-    result_obj.set(scope, ok_key.into(), ok_val.into());
+    result_obj.set(scope, status_key.into(), v8::Number::new(scope, status as f64).into());
+    result_obj.set(scope, body_key.into(), v8::String::new(scope, &body_text).unwrap().into());
+    result_obj.set(scope, ok_key.into(), v8::Boolean::new(scope, ok).into());
 
-    // Cria uma Promise resolvida
     let resolver = v8::PromiseResolver::new(scope).unwrap();
     let promise = resolver.get_promise(scope);
     resolver.resolve(scope, result_obj.into());
-
     rv.set(promise.into());
 }
 
 #[cfg(feature = "js-v8")]
 impl PageContext {
-    /// Avalia JavaScript no V8 com `navigator` fixo do perfil e persiste
-    /// mutações de `document.cookie`, `localStorage` e `sessionStorage` no `ProfileStore`.
-    /// `fetch()` agora devolve uma Promise com status e corpo (a persistência de cookies
-    /// continua sendo aplicada pelo CookieJar).
+    /// Avalia JavaScript no V8. `fetch()` executa a requisição real usando o CookieJar
+    /// do perfil e devolve uma Promise com status e corpo reais.
     pub fn eval_js(&self, source: &str) -> Result<String> {
         ensure_v8();
         let identity = self.jar().store().ensure_identity()?;
@@ -121,20 +115,17 @@ impl PageContext {
         }
         let initial_local_json = serde_json::to_string(&initial_local).unwrap_or_else(|_| "{}".into());
 
+        // Disponibiliza jar + base URL para o callback nativo
+        CURRENT_FETCH.with(|c| {
+            *c.borrow_mut() = Some((page_url.clone(), self.jar() as *const CookieJar));
+        });
+
         let isolate = &mut v8::Isolate::new(Default::default());
         let scope = &mut v8::HandleScope::new(isolate);
         let context = v8::Context::new(scope, Default::default());
         let scope = &mut v8::ContextScope::new(scope, context);
 
-        // Prepara o contexto para o callback
-        let fetch_ctx = FetchContext {
-            base_url: page_url.clone(),
-        };
-        let external = v8::External::new(scope, &fetch_ctx as *const _ as *mut _);
-
         let fetch_tmpl = v8::FunctionTemplate::new(scope, native_fetch_callback);
-        // Associa o External ao template (via data)
-        // (API do crate v8 130: FunctionTemplate::new aceita callback; data via set_data se disponível)
         let fetch_fn = fetch_tmpl.get_function(scope).unwrap();
         let global = context.global(scope);
         let key = v8::String::new(scope, "__vixNativeFetch").unwrap();
@@ -145,7 +136,6 @@ impl PageContext {
             globalThis.__vixLocal = {initial_local_json}; \
             globalThis.__vixSession = {{}}; \
             globalThis.__vixCookieJar = {visible_cookies:?}; \
-            globalThis.__vixFetches = []; \
             globalThis.navigator = Object.freeze({{ \
                 userAgent: {ua:?}, \
                 platform: {platform:?}, \
@@ -185,13 +175,10 @@ impl PageContext {
                 const url = String(input); \
                 const method = (init && init.method) ? String(init.method).toUpperCase() : 'GET'; \
                 const body = (init && init.body) ? String(init.body) : ''; \
-                // Registra para persistência de cookies e chama a função nativa que devolve Promise \
-                globalThis.__vixFetches.push({{ url, method, body }}); \
-                const raw = globalThis.__vixNativeFetch(url, method, body); \
-                return raw.then(function(res) {{ \
+                return globalThis.__vixNativeFetch(url, method, body).then(function(res) {{ \
                     return {{
                         status: res.status || 0, \
-                        ok: (res.status || 0) >= 200 && (res.status || 0) < 300, \
+                        ok: !!res.ok, \
                         text: function() {{ return Promise.resolve(res.body || ''); }}, \
                         json: function() {{ try {{ return Promise.resolve(JSON.parse(res.body || 'null')); }} catch(e) {{ return Promise.resolve(null); }} }} \
                     }}; \
@@ -275,30 +262,8 @@ impl PageContext {
             }
         }
 
-        // Executa os fetches coletados para garantir persistência de cookies
-        let fetches_src = v8::String::new(scope, "JSON.stringify(globalThis.__vixFetches)").unwrap();
-        let fetches_script = v8::Script::compile(scope, fetches_src, None).unwrap();
-        if let Some(fetches_val) = fetches_script.run(scope) {
-            let fetches_json = fetches_val.to_rust_string_lossy(scope);
-            if let Ok(Value::Array(fetches)) = serde_json::from_str::<Value>(&fetches_json) {
-                for f in fetches {
-                    let url = f.get("url").and_then(Value::as_str).unwrap_or("");
-                    let method = f.get("method").and_then(Value::as_str).unwrap_or("GET");
-                    let body = f.get("body").and_then(Value::as_str).unwrap_or("");
-                    if url.is_empty() {
-                        continue;
-                    }
-                    let abs_url = resolve_url(&page_url, url);
-                    let jar = self.jar();
-                    let result = if abs_url.to_ascii_lowercase().starts_with("https://") {
-                        request_https_with_ca(jar, method, &abs_url, Some(body), None, None)
-                    } else {
-                        request_with_redirects(jar, method, &abs_url, Some(body), None, 5)
-                    };
-                    let _ = result;
-                }
-            }
-        }
+        // Limpa o contexto do fetch
+        CURRENT_FETCH.with(|c| *c.borrow_mut() = None);
 
         Ok(output)
     }
