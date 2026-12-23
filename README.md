@@ -16,7 +16,7 @@ No Linux x86_64, execute install.sh para baixar vix-linux-x86_64-v8 (com V8) e r
 
     bash ./install.sh
 
-Para reforcar o uso economico de tokens nas instrucoes do projeto, copie examples/CLAUDE.md para a raiz do seu repositorio.
+Para reforcar o uso economico de tokens nas instrucoes do projeto, copie examples/CLAUDE.md para a raiz do seu repositorio. Se voce baixou o ZIP e quer pedir para o proprio Claude instalar, aponte ele para INSTALL_FOR_CLAUDE.md.
 ## Visão geral e crates do workspace
 
 O workspace reúne cinco crates:
