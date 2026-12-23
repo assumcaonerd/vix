@@ -104,6 +104,71 @@ impl CdpSession {
                 Ok(json!({ "targetId": self.target_id }))
             }
             "Target.attachToTarget" => Ok(json!({ "sessionId": "session-1" })),
+            "Target.closeTarget" => {
+                self.current_url = "about:blank".to_string();
+                self.current_title.clear();
+                Ok(json!({ "success": true }))
+            }
+            "Network.deleteCookies" => {
+                let name = params
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or((-32602, "parâmetro 'name' obrigatório".to_string()))?;
+                let domain = params.get("domain").and_then(Value::as_str);
+                let path = params.get("path").and_then(Value::as_str);
+                self.jar
+                    .store()
+                    .delete_cookie(name, domain, path)
+                    .map_err(|e| (-32000, e.to_string()))?;
+                Ok(json!({}))
+            }
+            "Network.clearBrowserCookies" | "Storage.clearCookies" => {
+                self.jar
+                    .store()
+                    .clear_cookies()
+                    .map_err(|e| (-32000, e.to_string()))?;
+                Ok(json!({}))
+            }
+            "Runtime.evaluate" => {
+                #[cfg(feature = "js-v8")]
+                {
+                    let expr = params
+                        .get("expression")
+                        .and_then(Value::as_str)
+                        .ok_or((-32602, "parâmetro 'expression' obrigatório".to_string()))?;
+                    let eval_url = if self.current_url == "about:blank" {
+                        "https://example.com"
+                    } else {
+                        self.current_url.as_str()
+                    };
+                    let tmp = std::mem::replace(
+                        &mut self.jar,
+                        CookieJar::new(
+                            ProfileStore::open(std::env::temp_dir().join("vix-eval-tmp"), false)
+                                .map_err(|e| (-32000, e.to_string()))?,
+                        ),
+                    );
+                    let page = PageContext::new(eval_url, "", tmp)
+                        .map_err(|e| (-32000, e.to_string()))?;
+                    let eval_res = page.eval_js(expr);
+                    self.jar = page.into_jar();
+                    let val = eval_res.map_err(|e| (-32000, e.to_string()))?;
+                    return Ok(json!({
+                        "result": {
+                            "type": "string",
+                            "value": val
+                        }
+                    }));
+                }
+                #[cfg(not(feature = "js-v8"))]
+                {
+                    let _ = params;
+                    Err((
+                        -32601,
+                        "Runtime.evaluate requer build com --features js-v8".to_string(),
+                    ))
+                }
+            }
             "Page.enable" | "Network.enable" => Ok(json!({})),
             "Page.navigate" => {
                 let url = params

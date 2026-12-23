@@ -3,6 +3,10 @@ name = "cdp-server"
 version.workspace = true
 edition.workspace = true
 
+[features]
+default = []
+js-v8 = ["dom-runtime/js-v8"]
+
 [dependencies]
 dom-runtime = { path = "../dom-runtime" }
 net-client = { path = "../net-client" }

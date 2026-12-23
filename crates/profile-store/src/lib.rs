@@ -283,5 +283,30 @@ impl ProfileStore {
         )?;
         Ok(())
     }
-}
 
+    pub fn delete_cookie(&self, name: &str, domain: Option<&str>, path: Option<&str>) -> Result<()> {
+        match (domain, path) {
+            (Some(d), Some(p)) => {
+                self.conn.execute(
+                    "DELETE FROM cookies WHERE name = ?1 AND domain = ?2 AND path = ?3",
+                    params![name, d.trim_start_matches('.').to_ascii_lowercase(), p],
+                )?;
+            }
+            (Some(d), None) => {
+                self.conn.execute(
+                    "DELETE FROM cookies WHERE name = ?1 AND domain = ?2",
+                    params![name, d.trim_start_matches('.').to_ascii_lowercase()],
+                )?;
+            }
+            _ => {
+                self.conn.execute("DELETE FROM cookies WHERE name = ?1", params![name])?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn clear_cookies(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM cookies", [])?;
+        Ok(())
+    }
+}
