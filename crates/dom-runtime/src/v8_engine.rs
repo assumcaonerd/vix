@@ -71,7 +71,7 @@ fn native_fetch_callback(
     let body = args.get(2).to_rust_string_lossy(scope);
     let headers_json = args.get(3).to_rust_string_lossy(scope);
 
-    let headers = parse_headers_json(&headers_json);
+    let mut headers = parse_headers_json(&headers_json);
     let content_type = headers.get("content-type").map(|s| s.as_str());
 
     let (base_url, jar_ptr) = CURRENT_FETCH.with(|c| {
@@ -90,6 +90,14 @@ fn native_fetch_callback(
         (0u16, String::new(), false, Vec::new())
     } else {
         let jar = unsafe { &*jar_ptr };
+
+        // Injeta Client Hints do perfil se o chamador não os enviou
+        if let Ok(identity) = jar.store().ensure_identity() {
+            for (k, v) in identity.client_hints() {
+                headers.entry(k).or_insert(v);
+            }
+        }
+
         let extra = if headers.is_empty() { None } else { Some(&headers) };
         let resp = if abs_url.to_ascii_lowercase().starts_with("https://") {
             request_https_with_ca_headers(jar, &method, &abs_url, Some(&body), content_type, extra, None)
@@ -136,6 +144,7 @@ fn native_fetch_callback(
 impl PageContext {
     /// Avalia JavaScript no V8. `fetch()` executa a requisição real usando o CookieJar
     /// do perfil, aceita `init.headers` arbitrários e devolve status, body e headers reais.
+    /// Client Hints (sec-ch-ua) são enviados automaticamente a partir da identidade do perfil.
     pub fn eval_js(&self, source: &str) -> Result<String> {
         ensure_v8();
         let identity = self.jar().store().ensure_identity()?;
