@@ -28,7 +28,7 @@ struct CliConfig {
 fn print_usage() {
     eprintln!(
         "Uso:\n  \
-         vix --profile <pasta> [--keep-session-cookies] [--ca-cert <ca.pem>] [--import-state <arq.json>] [--export-state <arq.json>] <comando>\n\n\
+         vix --profile <pasta> [--keep-session-cookies] [--ca-cert <ca.pem>] [--timeout 15] [--import-state <arq.json>] [--export-state <arq.json>] <comando>\n\n\
          Comandos:\n  \
          get <url>\n  \
          text <url> [--max-chars 8000] [--selector main]\n  \
@@ -57,7 +57,7 @@ fn parse_args() -> Result<CliConfig, String> {
                 profile = Some(PathBuf::from(val));
             }
             "--keep-session-cookies" => keep_session_cookies = true,
-            "--ca-cert" => {
+            "--timeout" => { let val = args.next().ok_or("faltou o numero apos --timeout")?; let secs: u64 = val.parse().map_err(|_| "timeout invalido")?; if secs == 0 { return Err("timeout deve ser maior que zero".to_string()); } env::set_var("VIX_TIMEOUT_SECS", secs.to_string()); } "--ca-cert" => {
                 let val = args.next().ok_or("faltou o caminho apos --ca-cert")?;
                 ca_cert = Some(PathBuf::from(val));
             }

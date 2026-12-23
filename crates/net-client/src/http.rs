@@ -189,8 +189,8 @@ fn send_once(
 ) -> Result<HttpResponse> {
     let (host, port, target) = split_host_port(url)?;
     let addr = format!("{host}:{port}");
-    let mut stream = TcpStream::connect(&addr)
-        .map_err(|e| NetError::InvalidUrl(format!("falha ao conectar em {addr}: {e}")))?;
+    let timeout = std::time::Duration::from_secs(current_timeout_secs()); let mut stream = TcpStream::connect(&addr)
+        .map_err(|e| NetError::InvalidUrl(format!("falha ao conectar em {addr}: {e}")))?; let _ = stream.set_read_timeout(Some(timeout)); let _ = stream.set_write_timeout(Some(timeout));
 
     let cookie_header = jar.cookie_header(url, true, false, method == "GET")?;
     let payload = body.unwrap_or("");
@@ -293,7 +293,7 @@ pub fn request_https_with_ca_headers(
     ca_cert_path: Option<&std::path::Path>,
 ) -> Result<HttpResponse> {
     let mut cmd = std::process::Command::new("curl.exe");
-    cmd.args(["-sS", "-i", "-L", "--max-redirs", "5", "-X", &method.to_ascii_uppercase()]);
+    let max_time = current_timeout_secs().to_string(); cmd.args(["-sS", "-i", "-L", "--max-redirs", "5", "--max-time", &max_time, "-X", &method.to_ascii_uppercase()]);
 
     if let Some(ca) = ca_cert_path {
         if !ca.exists() {
@@ -393,4 +393,11 @@ pub fn identity_headers(jar: &CookieJar) -> std::collections::HashMap<String, St
         }
     }
     headers
+}
+pub fn current_timeout_secs() -> u64 {
+    std::env::var("VIX_TIMEOUT_SECS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(15)
 }
