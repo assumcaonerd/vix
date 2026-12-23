@@ -13,6 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 cdp-server = { path = "../cdp-server" }
+dom-runtime = { path = "../dom-runtime" }
 net-client = { path = "../net-client" }
 profile-store = { path = "../profile-store" }
 serde_json = "1"

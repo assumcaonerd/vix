@@ -1,10 +1,13 @@
-﻿use std::env;
+﻿mod mcp;
+
+use std::env;
 use std::fs;
 use std::net::TcpListener;
 use std::path::PathBuf;
 use std::process;
 
 use cdp_server::serve_forever;
+use mcp::{extract_clean_text, serve_mcp_stdio, DEFAULT_MAX_CHARS};
 use net_client::http::{identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse};
 use net_client::CookieJar;
 use profile_store::{ProfileStore, StorageState};
@@ -24,9 +27,11 @@ fn print_usage() {
          vix --profile <pasta> [--keep-session-cookies] [--ca-cert <ca.pem>] [--import-state <arq.json>] [--export-state <arq.json>] <comando>\n\n\
          Comandos:\n  \
          get <url>\n  \
+         text <url> [--max-chars 8000]\n  \
          post <url> <corpo> [content-type]\n  \
          identity\n  \
          state\n  \
+         mcp\n  \
          serve [--port 9222]"
     );
 }
@@ -43,20 +48,20 @@ fn parse_args() -> Result<CliConfig, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--profile" => {
-                let val = args.next().ok_or("faltou o caminho após --profile")?;
+                let val = args.next().ok_or("faltou o caminho apos --profile")?;
                 profile = Some(PathBuf::from(val));
             }
             "--keep-session-cookies" => keep_session_cookies = true,
             "--ca-cert" => {
-                let val = args.next().ok_or("faltou o caminho após --ca-cert")?;
+                let val = args.next().ok_or("faltou o caminho apos --ca-cert")?;
                 ca_cert = Some(PathBuf::from(val));
             }
             "--import-state" => {
-                let val = args.next().ok_or("faltou o caminho após --import-state")?;
+                let val = args.next().ok_or("faltou o caminho apos --import-state")?;
                 import_state = Some(PathBuf::from(val));
             }
             "--export-state" => {
-                let val = args.next().ok_or("faltou o caminho após --export-state")?;
+                let val = args.next().ok_or("faltou o caminho apos --export-state")?;
                 export_state = Some(PathBuf::from(val));
             }
             "-h" | "--help" => {
@@ -73,7 +78,7 @@ fn parse_args() -> Result<CliConfig, String> {
 
     let profile = profile.ok_or("informe --profile <pasta>")?;
     if command.is_empty() {
-        return Err("informe um comando: get, post, identity, state ou serve".to_string());
+        return Err("informe um comando: get, text, post, identity, state, mcp ou serve".to_string());
     }
 
     Ok(CliConfig {
@@ -95,9 +100,11 @@ fn send_request(
     ca_cert: Option<&std::path::Path>,
 ) -> Result<HttpResponse, String> {
     if url.to_ascii_lowercase().starts_with("https://") {
-        request_https_with_ca_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), ca_cert).map_err(|e| e.to_string())
+        request_https_with_ca_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), ca_cert)
+            .map_err(|e| e.to_string())
     } else {
-        request_with_redirects_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), 5).map_err(|e| e.to_string())
+        request_with_redirects_headers(jar, method, url, body, ctype, Some(&identity_headers(jar)), 5)
+            .map_err(|e| e.to_string())
     }
 }
 
@@ -110,7 +117,7 @@ fn run() -> Result<(), String> {
         let raw = fs::read_to_string(path)
             .map_err(|e| format!("falha ao ler {}: {e}", path.display()))?;
         let state: StorageState =
-            serde_json::from_str(&raw).map_err(|e| format!("JSON de estado inválido: {e}"))?;
+            serde_json::from_str(&raw).map_err(|e| format!("JSON de estado invalido: {e}"))?;
         store.import_state(&state).map_err(|e| e.to_string())?;
     }
 
@@ -119,11 +126,11 @@ fn run() -> Result<(), String> {
             Some("--port") => cfg
                 .command
                 .get(2)
-                .ok_or("faltou o número após --port")?
+                .ok_or("faltou o numero apos --port")?
                 .parse()
-                .map_err(|_| "porta inválida")?,
+                .map_err(|_| "porta invalida")?,
             None => 9222,
-            Some(other) => return Err(format!("opção inválida em serve: {other}")),
+            Some(other) => return Err(format!("opcao invalida em serve: {other}")),
         };
 
         let listener = TcpListener::bind(("127.0.0.1", port))
@@ -135,6 +142,10 @@ fn run() -> Result<(), String> {
 
     let jar = CookieJar::new(store);
 
+    if cfg.command[0] == "mcp" {
+        return serve_mcp_stdio(jar, cfg.ca_cert.as_deref());
+    }
+
     match cfg.command[0].as_str() {
         "get" => {
             let url = cfg.command.get(1).ok_or("uso: get <url>")?;
@@ -143,6 +154,29 @@ fn run() -> Result<(), String> {
             if !resp.body.is_empty() {
                 println!("{}", resp.body);
             }
+        }
+        "text" => {
+            let url = cfg.command.get(1).ok_or("uso: text <url> [--max-chars 8000]")?;
+            let max_chars = match cfg.command.get(2).map(String::as_str) {
+                Some("--max-chars") => cfg
+                    .command
+                    .get(3)
+                    .ok_or("faltou o numero apos --max-chars")?
+                    .parse::<usize>()
+                    .map_err(|_| "max-chars invalido")?,
+                None => DEFAULT_MAX_CHARS,
+                Some(other) => return Err(format!("opcao invalida em text: {other}")),
+            };
+            let resp = send_request(&jar, "GET", url, None, None, cfg.ca_cert.as_deref())?;
+            let (clean, jar_after) = extract_clean_text(&resp.url, &resp.body, jar, max_chars);
+            println!("HTTP {} {}\n\n{}", resp.status, resp.url, clean);
+            if let Some(path) = &cfg.export_state {
+                let state = jar_after.store().export_state().map_err(|e| e.to_string())?;
+                let json = serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?;
+                fs::write(path, json)
+                    .map_err(|e| format!("falha ao gravar {}: {e}", path.display()))?;
+            }
+            return Ok(());
         }
         "post" => {
             let url = cfg
