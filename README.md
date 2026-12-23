@@ -1,68 +1,130 @@
-﻿# $readme = @'
+# Vix
 
-# \# Vix
+Navegador headless leve em Rust focado em sessões logadas persistentes, identidade determinística por perfil e compatibilidade explícita com CDP.
 
-# 
+O projeto prioriza estado estável por pasta de perfil, identidade fixa reutilizável e um servidor CDP nativo suficiente para conexão direta com ferramentas como o Playwright.
 
-# Navegador headless leve em Rust focado em sessões logadas persistentes, identidade determinística por perfil e compatibilidade explícita com CDP.
+## Visão geral e crates do workspace
 
-# 
+O workspace reúne cinco crates:
 
-# O projeto prioriza estado estável por pasta de perfil, identidade fixa reutilizável e um servidor CDP nativo suficiente para conexão direta com ferramentas como o Playwright.
+- **profile-store**: armazenamento de perfil em SQLite no modo WAL (`state.sqlite`), com trava exclusiva de pasta (`profile.lock`). Guarda cookies, web storage (localStorage), metadados e a identidade fixa gerada por `ensure_identity`. Suporta importação e exportação de estado no formato JSON compatível com o storage state do Playwright.
+- **net-client**: cliente HTTP/1.1 com redirecionamentos, parser de `Set-Cookie` (incluindo datas no formato RFC 7231) e aplicação das regras de cookies da RFC 6265. Aceita certificado CA customizado via `--ca-cert` para ambientes com proxy ou certificado interno.
+- **dom-runtime**: contexto de página (`PageContext`) que isola cookies `HttpOnly` de `document.cookie`, persiste `localStorage` e `sessionStorage` e extrai título e texto. Oferece a feature opcional `js-v8` para motor JavaScript.
+- **cdp-server**: servidor CDP sobre WebSocket nativo (RFC 6455). Expõe o endpoint `/json/version` e responde com erro explícito `-32601` (Method not found) para métodos ainda não implementados, em vez de falhar silenciosamente.
+- **cli**: binário `vix` que expõe os cinco subcomandos principais e as opções de perfil, cookies de sessão e certificado.
 
-# 
+## Instalação
 
-# \## Visão geral e crates do workspace
+### Binários da tag v0.1.0
 
-# 
+Dois binários estão publicados na release [v0.1.0](https://github.com/assumcaonerd/vix/releases/tag/v0.1.0):
 
-# O workspace reúne cinco crates:
+- Windows 64 bits: [vix-windows-x86_64.exe](https://github.com/assumcaonerd/vix/releases/download/v0.1.0/vix-windows-x86_64.exe)
+- Linux 64 bits com suporte a V8: [vix-linux-x86_64-v8](https://github.com/assumcaonerd/vix/releases/download/v0.1.0/vix-linux-x86_64-v8)
 
-# 
+Baixe o arquivo correspondente à sua plataforma, dê permissão de execução no Linux (`chmod +x vix-linux-x86_64-v8`) e coloque o binário no `PATH` ou invoque-o pelo caminho completo.
 
-# \- \*\*profile-store\*\*: armazenamento de perfil em SQLite no modo WAL (`state.sqlite`), com trava exclusiva de pasta (`profile.lock`). Guarda cookies, web storage (localStorage), metadados e a identidade fixa gerada por `ensure\_identity`. Suporta importação e exportação de estado no formato JSON compatível com o storage state do Playwright.
+### Compilação local
 
-# \- \*\*net-client\*\*: cliente HTTP/1.1 com redirecionamentos, parser de `Set-Cookie` (incluindo datas no formato RFC 7231) e aplicação das regras de cookies da RFC 6265. Aceita certificado CA customizado via `--ca-cert` para ambientes com proxy ou certificado interno.
+Com o Rust estável instalado:
 
-# \- \*\*dom-runtime\*\*: contexto de página (`PageContext`) que isola cookies `HttpOnly` de `document.cookie`, persiste `localStorage` e `sessionStorage` e extrai título e texto. Oferece a feature opcional `js-v8` para motor JavaScript.
+```powershell
+cargo build --release -p cli
+```
 
-# \- \*\*cdp-server\*\*: servidor CDP sobre WebSocket nativo (RFC 6455). Expõe o endpoint `/json/version` e responde com erro explícito `-32601` (Method not found) para métodos ainda não implementados, em vez de falhar silenciosamente.
+O binário fica em `target/release/vix` (ou `vix.exe` no Windows).
 
-# \- \*\*cli\*\*: binário `vix` que expõe os cinco subcomandos principais e as opções de perfil, cookies de sessão e certificado.
+Para incluir o motor V8:
 
-# 
+```powershell
+cargo build --release -p cli --features js-v8
+```
 
-# \## Instalação
+## Uso diário
 
-# 
+Todas as operações usam a mesma pasta de perfil. As opções globais são:
 
-# \### Binários da tag v0.1.0
+- `--profile <pasta>` (obrigatória): diretório do perfil (cria se não existir).
+- `--keep-session-cookies`: preserva cookies de sessão (sem data de expiração). Sem essa flag eles são removidos ao abrir o perfil.
+- `--ca-cert <ca.pem>`: certificado CA customizado para HTTPS.
+- `--import-state <arq.json>`: importa cookies e storage a partir de um JSON de estado.
+- `--export-state <arq.json>`: exporta o estado atual para JSON após o comando.
 
-# 
+### Subcomandos
 
-# Dois binários estão publicados na release \[v0.1.0](https://github.com/assumcaonerd/vix/releases/tag/v0.1.0):
+**get** — consulta GET:
 
-# 
+```powershell
+vix --profile .\perfil get https://exemplo.com/api/dados
+```
 
-# \- Windows 64 bits: \[vix-windows-x86\_64.exe](https://github.com/assumcaonerd/vix/releases/download/v0.1.0/vix-windows-x86\_64.exe)
+**post** — envio POST (corpo e content-type opcionais):
 
-# \- Linux 64 bits com suporte a V8: \[vix-linux-x86\_64-v8](https://github.com/assumcaonerd/vix/releases/download/v0.1.0/vix-linux-x86\_64-v8)
+```powershell
+vix --profile .\perfil post https://exemplo.com/login "user=ana&pass=segredo" "application/x-www-form-urlencoded"
+```
 
-# 
+**identity** — lê a identidade fixa do perfil (fingerprint seed, user-agent, plataforma, timezone, locale, hardwareConcurrency, deviceMemory e tela):
 
-# Baixe o arquivo correspondente à sua plataforma, dê permissão de execução no Linux (`chmod +x vix-linux-x86\_64-v8`) e coloque o binário no `PATH` ou invoque-o pelo caminho completo.
+```powershell
+vix --profile .\perfil identity
+```
 
-# 
+**state** — exporta o estado atual (cookies + localStorage) em JSON:
 
-# \### Compilação local
+```powershell
+vix --profile .\perfil state
+```
 
-# 
+Ou grave direto em arquivo:
 
-# Com o Rust estável instalado:
+```powershell
+vix --profile .\perfil --export-state estado.json state
+```
 
-# 
+**serve** — sobe o servidor CDP na porta 9222 (padrão) e fica em execução:
 
-# ```powershell
+```powershell
+vix --profile .\perfil serve
+```
 
-# cargo build --release -p cli
+Porta diferente:
 
+```powershell
+vix --profile .\perfil serve --port 9333
+```
+
+Com preservação de cookies de sessão e CA customizado:
+
+```powershell
+vix --profile .\perfil --keep-session-cookies --ca-cert ca.pem serve
+```
+
+O servidor escuta em `ws://127.0.0.1:9222/devtools/browser` (ou a porta escolhida).
+
+## Integração em Python com Playwright
+
+O repositório já inclui o exemplo em `examples/playwright_cdp.py`. Ele conecta ao Vix via CDP na porta 9222, adiciona um cookie e confirma a persistência no perfil.
+
+Passos:
+
+1. Inicie o servidor em um terminal:
+
+```powershell
+vix --profile .\perfil serve
+```
+
+2. Em outro terminal, rode o exemplo (é necessário ter o Playwright instalado: `pip install playwright`):
+
+```powershell
+python examples/playwright_cdp.py
+```
+
+O script conecta em `http://127.0.0.1:9222`, obtém o contexto existente e adiciona cookies que passam a fazer parte do perfil persistente.
+
+## Uso opcional do motor V8
+
+A feature `js-v8` habilita um motor JavaScript (V8) no contexto de página. Com ela, `document.cookie`, `localStorage` e `sessionStorage` já persistem no perfil (respeitando isolamento de HttpOnly e as regras de cookies). Chamadas `fetch()` em JavaScript entram na próxima etapa e ainda não estão implementadas nesta versão.
+
+Compile ou use o binário Linux que já inclui a feature. No uso via CDP ou no contexto de página, o JavaScript enxerga e atualiza o mesmo armazenamento de cookies e web storage que os comandos `get`/`post` e o servidor CDP utilizam.
