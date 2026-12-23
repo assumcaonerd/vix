@@ -10,6 +10,36 @@ import time
 import urllib.request
 
 
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def wait_version(port: int, timeout: float = 5.0) -> dict:
+    deadline = time.monotonic() + timeout
+    url = f"http://127.0.0.1:{port}/json/version"
+    last_err = None
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(url, timeout=1) as r:
+                return json.loads(r.read().decode("utf-8"))
+        except Exception as err:
+            last_err = err
+            time.sleep(0.05)
+    raise RuntimeError(f"servidor CDP nao respondeu em {url}: {last_err}")
+
+
+def recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise EOFError(f"conexao encerrada ao ler {n} bytes (recebidos {len(buf)})")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
 def ws_connect(host: str, port: int, path: str) -> socket.socket:
     sock = socket.create_connection((host, port), timeout=5)
     key = base64.b64encode(os.urandom(16)).decode("ascii")
@@ -24,7 +54,10 @@ def ws_connect(host: str, port: int, path: str) -> socket.socket:
     sock.sendall(req.encode("ascii"))
     buf = b""
     while b"\r\n\r\n" not in buf:
-        buf += sock.recv(4096)
+        chunk = sock.recv(4096)
+        if not chunk:
+            raise EOFError("handshake WebSocket interrompido")
+        buf += chunk
     return sock
 
 
@@ -35,32 +68,33 @@ def ws_send_json(sock: socket.socket, payload: dict) -> dict:
     n = len(raw)
     if n < 126:
         header.append(0x80 | n)
-    else:
+    elif n <= 65535:
         header.append(0x80 | 126)
         header.extend(struct.pack("!H", n))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", n))
     header.extend(mask)
     masked = bytes(b ^ mask[i % 4] for i, b in enumerate(raw))
     sock.sendall(bytes(header) + masked)
 
-    head = sock.recv(2)
+    head = recv_exact(sock, 2)
     length = head[1] & 0x7F
     if length == 126:
-        length = struct.unpack("!H", sock.recv(2))[0]
-    data = b""
-    while len(data) < length:
-        data += sock.recv(length - len(data))
+        length = struct.unpack("!H", recv_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", recv_exact(sock, 8))[0]
+    data = recv_exact(sock, length)
     return json.loads(data.decode("utf-8"))
 
 
 def main() -> None:
     vix_bin = sys.argv[1]
-    port = 9333
+    port = free_port()
     with tempfile.TemporaryDirectory() as profile:
         p1 = subprocess.Popen([vix_bin, "--profile", profile, "serve", "--port", str(port)])
         try:
-            time.sleep(0.5)
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version") as r:
-                meta = json.loads(r.read().decode("utf-8"))
+            meta = wait_version(port)
             sock = ws_connect("127.0.0.1", port, "/devtools/browser")
             ws_send_json(sock, {
                 "id": 1,
@@ -83,7 +117,7 @@ def main() -> None:
 
         p2 = subprocess.Popen([vix_bin, "--profile", profile, "serve", "--port", str(port)])
         try:
-            time.sleep(0.5)
+            wait_version(port)
             sock = ws_connect("127.0.0.1", port, "/devtools/browser")
             resp = ws_send_json(sock, {"id": 2, "method": "Network.getCookies"})
             cookies = resp["result"]["cookies"]

@@ -1,4 +1,4 @@
-#[cfg(feature = "js-v8")]
+﻿#[cfg(feature = "js-v8")]
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Once;
@@ -191,7 +191,7 @@ impl PageContext {
                 webdriver: false, \
                 maxTouchPoints: 0, \
                 vendor: 'Google Inc.', \
-                appVersion: {ua:?}.replace('Mozilla/', '') \
+                appVersion: {app_version:?} \
             }}); \
             globalThis.screen = Object.freeze({{ \
                 width: {w}, \
@@ -252,7 +252,7 @@ impl PageContext {
                     }}; \
                 }}); \
             }};",
-            ua = identity.user_agent,
+            ua = identity.user_agent, app_version = identity.user_agent.strip_prefix("Mozilla/").unwrap_or(&identity.user_agent),
             platform = identity.platform,
             locale = identity.locale,
             cores = identity.hardware_concurrency,
