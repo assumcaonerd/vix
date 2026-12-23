@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{ProfileStore, Result};
@@ -13,6 +14,32 @@ pub struct ProfileIdentity {
     pub device_memory: u32,
     pub screen_width: u32,
     pub screen_height: u32,
+}
+
+impl ProfileIdentity {
+    /// Gera os headers Client Hints (sec-ch-ua*) coerentes com o User-Agent.
+    pub fn client_hints(&self) -> HashMap<String, String> {
+        let mut hints = HashMap::new();
+
+        // Extrai a versão major do Chrome do UA
+        let major = self
+            .user_agent
+            .split("Chrome/")
+            .nth(1)
+            .and_then(|s| s.split('.').next())
+            .unwrap_or("131");
+
+        hints.insert(
+            "sec-ch-ua".to_string(),
+            format!(
+                "\"Chromium\";v=\"{major}\", \"Google Chrome\";v=\"{major}\", \"Not_A Brand\";v=\"24\""
+            ),
+        );
+        hints.insert("sec-ch-ua-mobile".to_string(), "?0".to_string());
+        hints.insert("sec-ch-ua-platform".to_string(), "\"Windows\"".to_string());
+
+        hints
+    }
 }
 
 impl ProfileStore {
@@ -71,7 +98,6 @@ fn derive_identity(seed: &str) -> ProfileIdentity {
     let screens = [(1366_u32, 768_u32), (1440, 900), (1920, 1080), (2560, 1440)];
     let (screen_width, screen_height) = screens[((hash >> 8) as usize) % screens.len()];
 
-    // Versões realistas de Chrome recentes (derivadas do seed)
     let chrome_versions = ["131.0.6778.85", "130.0.6723.117", "129.0.6668.100", "132.0.6834.83"];
     let chrome_ver = chrome_versions[((hash >> 12) as usize) % chrome_versions.len()];
 
