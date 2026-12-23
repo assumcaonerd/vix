@@ -1,5 +1,7 @@
 # Vix
 
+[![CI](https://github.com/assumcaonerd/vix/actions/workflows/ci.yml/badge.svg)](https://github.com/assumcaonerd/vix/actions/workflows/ci.yml)
+
 Navegador headless leve em Rust focado em sessões logadas persistentes, identidade determinística por perfil e compatibilidade explícita com CDP.
 
 O projeto prioriza estado estável por pasta de perfil, identidade fixa reutilizável e um servidor CDP nativo suficiente para conexão direta com ferramentas como o Playwright.
