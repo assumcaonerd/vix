@@ -280,7 +280,22 @@ impl PageContext {
         let value = script.run(scope).ok_or_else(|| {
             DomError::Net(net_client::NetError::InvalidUrl("exceção em execução JS".into()))
         })?;
-        let output = value.to_rust_string_lossy(scope);
+        let resolved_value = if value.is_promise() {
+            scope.perform_microtask_checkpoint();
+            if let Ok(promise) = v8::Local::<v8::Promise>::try_from(value) {
+                match promise.state() {
+                    v8::PromiseState::Fulfilled | v8::PromiseState::Rejected => {
+                        promise.result(scope)
+                    }
+                    v8::PromiseState::Pending => value,
+                }
+            } else {
+                value
+            }
+        } else {
+            value
+        };
+        let output = resolved_value.to_rust_string_lossy(scope);
 
         let ops_src = v8::String::new(scope, "JSON.stringify(globalThis.__vixOps)").unwrap();
         let ops_script = v8::Script::compile(scope, ops_src, None).unwrap();
