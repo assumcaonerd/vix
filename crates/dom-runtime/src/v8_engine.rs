@@ -129,7 +129,7 @@ fn native_fetch_callback(
             headers_obj.set(scope, key.into(), val.into());
         }
     }
-    let get_src = v8::String::new(scope, "function(name) { return this[name.toLowerCase()] || this[name] || null; }").unwrap();
+    let get_src = v8::String::new(scope, "(function(name) { return this[name.toLowerCase()] || this[name] || null; })").unwrap();
     if let Some(get_fn) = v8::Script::compile(scope, get_src, None).and_then(|s| s.run(scope)) {
         if let Some(get_key) = v8::String::new(scope, "get") {
             headers_obj.set(scope, get_key.into(), get_fn);
