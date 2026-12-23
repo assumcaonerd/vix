@@ -1,0 +1,201 @@
+﻿use std::env;
+use std::fs;
+use std::net::TcpListener;
+use std::path::PathBuf;
+use std::process;
+
+use cdp_server::serve_forever;
+use net_client::http::{request_https_with_ca, request_with_redirects, HttpResponse};
+use net_client::CookieJar;
+use profile_store::{ProfileStore, StorageState};
+
+struct CliConfig {
+    profile: PathBuf,
+    keep_session_cookies: bool,
+    import_state: Option<PathBuf>,
+    export_state: Option<PathBuf>,
+    ca_cert: Option<PathBuf>,
+    command: Vec<String>,
+}
+
+fn print_usage() {
+    eprintln!(
+        "Uso:\n  \
+         vix --profile <pasta> [--keep-session-cookies] [--ca-cert <ca.pem>] [--import-state <arq.json>] [--export-state <arq.json>] <comando>\n\n\
+         Comandos:\n  \
+         get <url>\n  \
+         post <url> <corpo> [content-type]\n  \
+         identity\n  \
+         state\n  \
+         serve [--port 9222]"
+    );
+}
+
+fn parse_args() -> Result<CliConfig, String> {
+    let mut args = env::args().skip(1);
+    let mut profile: Option<PathBuf> = None;
+    let mut keep_session_cookies = false;
+    let mut import_state: Option<PathBuf> = None;
+    let mut export_state: Option<PathBuf> = None;
+    let mut ca_cert: Option<PathBuf> = None;
+    let mut command = Vec::new();
+
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--profile" => {
+                let val = args.next().ok_or("faltou o caminho após --profile")?;
+                profile = Some(PathBuf::from(val));
+            }
+            "--keep-session-cookies" => keep_session_cookies = true,
+            "--ca-cert" => {
+                let val = args.next().ok_or("faltou o caminho após --ca-cert")?;
+                ca_cert = Some(PathBuf::from(val));
+            }
+            "--import-state" => {
+                let val = args.next().ok_or("faltou o caminho após --import-state")?;
+                import_state = Some(PathBuf::from(val));
+            }
+            "--export-state" => {
+                let val = args.next().ok_or("faltou o caminho após --export-state")?;
+                export_state = Some(PathBuf::from(val));
+            }
+            "-h" | "--help" => {
+                print_usage();
+                process::exit(0);
+            }
+            _ => {
+                command.push(arg);
+                command.extend(args);
+                break;
+            }
+        }
+    }
+
+    let profile = profile.ok_or("informe --profile <pasta>")?;
+    if command.is_empty() {
+        return Err("informe um comando: get, post, identity, state ou serve".to_string());
+    }
+
+    Ok(CliConfig {
+        profile,
+        keep_session_cookies,
+        import_state,
+        export_state,
+        ca_cert,
+        command,
+    })
+}
+
+fn send_request(
+    jar: &CookieJar,
+    method: &str,
+    url: &str,
+    body: Option<&str>,
+    ctype: Option<&str>,
+    ca_cert: Option<&std::path::Path>,
+) -> Result<HttpResponse, String> {
+    if url.to_ascii_lowercase().starts_with("https://") {
+        request_https_with_ca(jar, method, url, body, ctype, ca_cert).map_err(|e| e.to_string())
+    } else {
+        request_with_redirects(jar, method, url, body, ctype, 5).map_err(|e| e.to_string())
+    }
+}
+
+fn run() -> Result<(), String> {
+    let cfg = parse_args()?;
+    let store = ProfileStore::open(&cfg.profile, cfg.keep_session_cookies)
+        .map_err(|e| e.to_string())?;
+
+    if let Some(path) = &cfg.import_state {
+        let raw = fs::read_to_string(path)
+            .map_err(|e| format!("falha ao ler {}: {e}", path.display()))?;
+        let state: StorageState =
+            serde_json::from_str(&raw).map_err(|e| format!("JSON de estado inválido: {e}"))?;
+        store.import_state(&state).map_err(|e| e.to_string())?;
+    }
+
+    if cfg.command[0] == "serve" {
+        let port: u16 = match cfg.command.get(1).map(String::as_str) {
+            Some("--port") => cfg
+                .command
+                .get(2)
+                .ok_or("faltou o número após --port")?
+                .parse()
+                .map_err(|_| "porta inválida")?,
+            None => 9222,
+            Some(other) => return Err(format!("opção inválida em serve: {other}")),
+        };
+
+        let listener = TcpListener::bind(("127.0.0.1", port))
+            .map_err(|e| format!("falha ao abrir 127.0.0.1:{port}: {e}"))?;
+        println!("Vix CDP ouvindo em ws://127.0.0.1:{port}/devtools/browser");
+        serve_forever(&listener, store, port).map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+
+    let jar = CookieJar::new(store);
+
+    match cfg.command[0].as_str() {
+        "get" => {
+            let url = cfg.command.get(1).ok_or("uso: get <url>")?;
+            let resp = send_request(&jar, "GET", url, None, None, cfg.ca_cert.as_deref())?;
+            println!("HTTP {} {}", resp.status, resp.url);
+            if !resp.body.is_empty() {
+                println!("{}", resp.body);
+            }
+        }
+        "post" => {
+            let url = cfg
+                .command
+                .get(1)
+                .ok_or("uso: post <url> <corpo> [content-type]")?;
+            let body = cfg.command.get(2).map(String::as_str).unwrap_or("");
+            let ctype = cfg.command.get(3).map(String::as_str);
+            let resp =
+                send_request(&jar, "POST", url, Some(body), ctype, cfg.ca_cert.as_deref())?;
+            println!("HTTP {} {}", resp.status, resp.url);
+            if !resp.body.is_empty() {
+                println!("{}", resp.body);
+            }
+        }
+        "identity" => {
+            let id = jar.store().ensure_identity().map_err(|e| e.to_string())?;
+            println!(
+                "{}",
+                serde_json::json!({
+                    "fingerprintSeed": id.fingerprint_seed,
+                    "userAgent": id.user_agent,
+                    "platform": id.platform,
+                    "timezone": id.timezone,
+                    "locale": id.locale,
+                    "hardwareConcurrency": id.hardware_concurrency,
+                    "deviceMemory": id.device_memory,
+                    "screen": format!("{}x{}", id.screen_width, id.screen_height)
+                })
+            );
+        }
+        "state" => {
+            let state = jar.store().export_state().map_err(|e| e.to_string())?;
+            let json = serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?;
+            println!("{json}");
+        }
+        other => return Err(format!("comando desconhecido: {other}")),
+    }
+
+    if let Some(path) = &cfg.export_state {
+        let state = jar.store().export_state().map_err(|e| e.to_string())?;
+        let json = serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?;
+        fs::write(path, json)
+            .map_err(|e| format!("falha ao gravar {}: {e}", path.display()))?;
+    }
+
+    Ok(())
+}
+
+fn main() {
+    if let Err(err) = run() {
+        eprintln!("erro: {err}");
+        print_usage();
+        process::exit(1);
+    }
+}

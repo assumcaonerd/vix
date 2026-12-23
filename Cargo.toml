@@ -1,0 +1,13 @@
+﻿[workspace]
+resolver = "2"
+members = [
+  "crates/profile-store",
+  "crates/net-client",
+  "crates/dom-runtime",
+  "crates/cdp-server",
+  "crates/cli",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"

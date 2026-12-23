@@ -1,0 +1,9 @@
+﻿[package]
+name = "dom-runtime"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+net-client = { path = "../net-client" }
+profile-store = { path = "../profile-store" }
+thiserror = "2"

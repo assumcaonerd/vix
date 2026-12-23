@@ -1,0 +1,8 @@
+﻿[package]
+name = "net-client"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+profile-store = { path = "../profile-store" }
+thiserror = "2"
