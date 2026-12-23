@@ -127,14 +127,22 @@ O script conecta em `http://127.0.0.1:9222`, obtém o contexto existente e adici
 
 A feature `js-v8` habilita um motor JavaScript (V8) no contexto de página. Com ela, `document.cookie`, `localStorage`, `sessionStorage` e chamadas `fetch()` compartilham a mesma sessão persistente do perfil (cookies enviados e recebidos seguem as regras do CookieJar).
 
-O `fetch` devolve uma Promise com `status`, `ok`, `text()` e `json()`. A persistência de cookies continua sendo aplicada automaticamente.
+O `fetch` devolve uma Promise com `status`, `ok`, `headers`, `text()` e `json()`. Aceita `init.headers` (objeto simples, array de pares ou Headers). A persistência de cookies continua sendo aplicada automaticamente.
 
 ### Exemplo de `fetch`
 
 ```javascript
 // Exemplo de código que pode ser avaliado no contexto de página com js-v8
-const res = await fetch("https://exemplo.com/api/dados");
+const res = await fetch("https://exemplo.com/api/dados", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "Authorization": "Bearer token123"
+  },
+  body: JSON.stringify({ ok: true })
+});
 console.log(res.status);
+console.log(res.headers.get("content-type"));
 const texto = await res.text();
 const json = await res.json(); // se a resposta for JSON
 ```
