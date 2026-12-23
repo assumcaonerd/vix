@@ -144,7 +144,7 @@ pub fn request_with_redirects_headers(
     extra_headers: Option<&HashMap<String, String>>,
     max_redirects: usize,
 ) -> Result<HttpResponse> {
-    let mut current_method = method.to_ascii_uppercase();
+    if current_proxy_url().is_some() { return request_https_with_ca_headers(jar, method, url, body, content_type, extra_headers, None); } let mut current_method = method.to_ascii_uppercase();
     let mut current_url = url.to_string();
     let mut current_body = body.map(str::to_string);
 
@@ -295,7 +295,7 @@ pub fn request_https_with_ca_headers(
     let mut cmd = std::process::Command::new("curl.exe");
     let max_time = current_timeout_secs().to_string(); cmd.args(["-sS", "-i", "-L", "--max-redirs", "5", "--max-time", &max_time, "-X", &method.to_ascii_uppercase()]);
 
-    if let Some(ca) = ca_cert_path {
+    if let Some(proxy) = current_proxy_url() { cmd.arg("--proxy").arg(proxy); } if let Some(ca) = ca_cert_path {
         if !ca.exists() {
             return Err(NetError::InvalidUrl(format!(
                 "certificado CA não encontrado: {}",
@@ -400,4 +400,10 @@ pub fn current_timeout_secs() -> u64 {
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|&n| n > 0)
         .unwrap_or(15)
+}
+pub fn current_proxy_url() -> Option<String> {
+    std::env::var("VIX_PROXY_URL")
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
 }
