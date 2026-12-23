@@ -6,6 +6,54 @@ Navegador headless leve em Rust focado em sessões logadas persistentes, identid
 
 O projeto prioriza estado estável por pasta de perfil, identidade fixa reutilizável e um servidor CDP nativo suficiente para conexão direta com ferramentas como o Playwright.
 
+
+## Para iniciantes
+
+### O que é o Vix, em uma frase
+O Vix é um programinha que entra em sites no seu lugar, guarda o seu login e devolve só o texto limpo da página para o Claude. Assim o Claude gasta muito menos tokens (e fica mais barato/rápido).
+
+### Por que isso importa
+Quando você manda um site inteiro para o Claude, ele recebe menus, anúncios, scripts, rodapé, etc. Isso gasta milhares de tokens à toa.  
+O Vix tira tudo isso e manda só o conteúdo principal.
+
+### Como instalar (Windows — o mais fácil)
+
+1. Baixe o repositório (ou só o arquivo `install.ps1`)
+2. Abra o PowerShell na pasta
+3. Cole este comando e aperte Enter:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Pronto. Ele baixa o programa, cria uma pasta de perfil e já registra no Claude Desktop.
+
+### Como usar depois de instalar
+
+1. Feche e abra o Claude Desktop de novo
+2. Peça normalmente, por exemplo:
+
+> “Use o Vix para pegar o texto principal de https://news.ycombinator.com”
+
+O Claude vai chamar o Vix sozinho e receber só o texto limpo.
+
+### O que o Vix guarda para você
+- Cookies de login (para você não precisar logar toda vez)
+- Uma “identidade” estável (como se fosse sempre o mesmo navegador)
+- Tudo fica numa pasta sua (`perfil`), então é privado
+
+### Resumo rápido
+
+| Você quer… | O que fazer |
+|------------|-------------|
+| Instalar | Rodar o `install.ps1` |
+| Usar no Claude | Pedir “use o Vix para pegar o texto de [link]” |
+| Economizar tokens | O Vix já faz isso automaticamente |
+| Manter login | Usar sempre a mesma pasta de perfil |
+
+---
+
+
 ## Instalacao em 1 comando (Claude Desktop e Claude Code)
 
 No Windows (PowerShell, sem administrador), baixe e execute install.ps1 para instalar vix.exe e registrar o servidor MCP automaticamente:
