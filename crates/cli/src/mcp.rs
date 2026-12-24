@@ -75,6 +75,78 @@ pub fn slice_html_by_tag(html: &str, selector: Option<&str>) -> String {
     html.to_string()
 }
 
+fn extract_meta_fallback(html: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let lower = html.to_ascii_lowercase();
+
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("<meta") {
+        let start = pos + rel;
+        let Some(end_rel) = html[start..].find('>') else { break };
+        let tag = &html[start..=start + end_rel];
+        let tag_l = &lower[start..=start + end_rel];
+        pos = start + end_rel + 1;
+        if !(tag_l.contains("og:title") || tag_l.contains("og:description")) {
+            continue;
+        }
+        if let Some(c_idx) = tag_l.find("content=") {
+            let after = tag[c_idx + 8..].trim_start();
+            let q = after.chars().next().unwrap_or('"');
+            if q == '"' || q == '\'' {
+                if let Some(q_end) = after[1..].find(q) {
+                    let val = decode_html_entities(after[1..1 + q_end].trim());
+                    if !val.is_empty() {
+                        parts.push(val);
+                    }
+                }
+            }
+        }
+    }
+
+    let mut search = 0usize;
+    while let Some(rel) = lower[search..].find("application/ld+json") {
+        let start = search + rel;
+        if let Some(gt) = html[start..].find('>') {
+            let c_start = start + gt + 1;
+            if let Some(close) = lower[c_start..].find("</script>") {
+                let raw = html[c_start..c_start + close].trim();
+                if let Ok(val) = serde_json::from_str::<Value>(raw) {
+                    fn walk(v: &Value, out: &mut Vec<String>) {
+                        match v {
+                            Value::Object(map) => {
+                                for k in ["name", "headline", "description", "articleBody", "caption", "text"] {
+                                    if let Some(s) = map.get(k).and_then(Value::as_str) {
+                                        let t = decode_html_entities(s.trim());
+                                        if t.chars().count() > 8 {
+                                            out.push(t);
+                                        }
+                                    }
+                                }
+                                for next in map.values() {
+                                    walk(next, out);
+                                }
+                            }
+                            Value::Array(arr) => {
+                                for next in arr {
+                                    walk(next, out);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    walk(&val, &mut parts);
+                }
+            }
+        }
+        search = start + 20;
+        if search >= html.len() {
+            break;
+        }
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    parts.into_iter().filter(|p| seen.insert(p.clone())).collect::<Vec<_>>().join("\n\n")
+}
 pub fn extract_clean_text(
     url: &str,
     html: &str,
@@ -94,7 +166,7 @@ pub fn extract_clean_text(
 
     match PageContext::new(url, &scoped_html, jar_after_title) {
         Ok(page) => {
-            let body = if let Some(sel) = selector.map(str::trim).filter(|s| !s.is_empty()) { let tree = DomTree::from_html(html); if let Some(target) = tree.query_selector(sel) { tree.extract_visible_text(target) } else { page.inner_text() } } else { page.inner_text() };
+            let mut body = if let Some(sel) = selector.map(str::trim).filter(|s| !s.is_empty()) { let tree = DomTree::from_html(html); if let Some(target) = tree.query_selector(sel) { tree.extract_visible_text(target) } else { page.inner_text() } } else { page.inner_text() }; if body.trim().chars().count() < 120 { let meta = extract_meta_fallback(html); if !meta.is_empty() { body = if body.trim().is_empty() { meta } else { format!("{body}\n\n{meta}") }; } }
             let combined = if title.is_empty() {
                 body
             } else if body.is_empty() {
