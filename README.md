@@ -1,4 +1,4 @@
-# Vix (v0.8.1)
+# Vix (v0.8.2)
 
 Navegador headless leve em Rust para sessoes persistentes e extracao de texto limpo via MCP, reduzindo tokens em agentes como Claude Code e Claude Desktop.
 
