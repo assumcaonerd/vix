@@ -388,3 +388,188 @@ mod tests {
         );
     }
 }
+impl DomTree {
+    pub fn from_html(html: &str) -> Self {
+        let mut tree = Self::new();
+        let mut stack: Vec<NodeId> = vec![tree.document()];
+        let bytes = html.as_bytes();
+        let mut i = 0usize;
+
+        while i < bytes.len() {
+            if bytes[i] == b'<' {
+                if html[i..].starts_with("<!--") {
+                    if let Some(end) = html[i + 4..].find("-->") {
+                        i = i + 4 + end + 3;
+                        continue;
+                    }
+                    break;
+                }
+                if html[i..].starts_with("<!") || html[i..].starts_with("<?") {
+                    if let Some(gt) = html[i..].find('>') {
+                        i = i + gt + 1;
+                        continue;
+                    }
+                    break;
+                }
+                if let Some(gt_rel) = html[i + 1..].find('>') {
+                    let raw_tag = html[i + 1..i + 1 + gt_rel].trim();
+                    i = i + 1 + gt_rel + 1;
+                    if raw_tag.is_empty() {
+                        continue;
+                    }
+                    if let Some(closing) = raw_tag.strip_prefix('/') {
+                        let close_name = closing
+                            .split_whitespace()
+                            .next()
+                            .unwrap_or("")
+                            .to_ascii_lowercase();
+                        if let Some(pos) = stack.iter().rposition(|&nid| {
+                            matches!(
+                                tree.node(nid).map(|n| &n.kind),
+                                Some(NodeKind::Element { tag, .. }) if tag == &close_name
+                            )
+                        }) {
+                            if pos > 0 {
+                                stack.truncate(pos);
+                            }
+                        }
+                        continue;
+                    }
+
+                    let self_closing = raw_tag.ends_with('/');
+                    let cleaned = raw_tag.trim_end_matches('/').trim();
+                    let mut split_idx = cleaned.len();
+                    for (idx, ch) in cleaned.char_indices() {
+                        if ch.is_whitespace() {
+                            split_idx = idx;
+                            break;
+                        }
+                    }
+                    let tag_name = cleaned[..split_idx].to_ascii_lowercase();
+                    if tag_name.is_empty() {
+                        continue;
+                    }
+                    let attr_str = cleaned[split_idx..].trim();
+                    let elem = tree.create_element(&tag_name);
+                    parse_html_attrs(attr_str, &mut tree, elem);
+                    if let Some(&parent) = stack.last() {
+                        tree.append_child(parent, elem);
+                    }
+
+                    let is_void = self_closing
+                        || matches!(
+                            tag_name.as_str(),
+                            "area"
+                                | "base"
+                                | "br"
+                                | "col"
+                                | "embed"
+                                | "hr"
+                                | "img"
+                                | "input"
+                                | "link"
+                                | "meta"
+                                | "param"
+                                | "source"
+                                | "track"
+                                | "wbr"
+                        );
+
+                    if matches!(tag_name.as_str(), "script" | "style") && !self_closing {
+                        let close_pat = format!("</{tag_name}>");
+                        let lower_tail = html[i..].to_ascii_lowercase();
+                        if let Some(end_rel) = lower_tail.find(&close_pat) {
+                            let raw_body = &html[i..i + end_rel];
+                            if !raw_body.is_empty() {
+                                let txt = tree.create_text_node(raw_body);
+                                tree.append_child(elem, txt);
+                            }
+                            i = i + end_rel + close_pat.len();
+                            continue;
+                        }
+                    }
+
+                    if !is_void {
+                        stack.push(elem);
+                    }
+                    continue;
+                }
+            }
+
+            let next_lt = html[i..].find('<').map(|rel| i + rel).unwrap_or(html.len());
+            let text_slice = &html[i..next_lt];
+            if !text_slice.trim().is_empty() {
+                let txt = tree.create_text_node(text_slice);
+                if let Some(&parent) = stack.last() {
+                    tree.append_child(parent, txt);
+                }
+            }
+            i = next_lt;
+        }
+
+        tree
+    }
+}
+
+fn parse_html_attrs(input: &str, tree: &mut DomTree, elem: NodeId) {
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        let name_start = i;
+        while i < chars.len() && !chars[i].is_whitespace() && chars[i] != '=' {
+            i += 1;
+        }
+        if i == name_start {
+            i += 1;
+            continue;
+        }
+        let name: String = chars[name_start..i].iter().collect();
+        while i < chars.len() && chars[i].is_whitespace() {
+            i += 1;
+        }
+        let value = if i < chars.len() && chars[i] == '=' {
+            i += 1;
+            while i < chars.len() && chars[i].is_whitespace() {
+                i += 1;
+            }
+            if i < chars.len() && (chars[i] == '"' || chars[i] == '\'') {
+                let quote = chars[i];
+                i += 1;
+                let v_start = i;
+                while i < chars.len() && chars[i] != quote {
+                    i += 1;
+                }
+                let v: String = chars[v_start..i].iter().collect();
+                if i < chars.len() {
+                    i += 1;
+                }
+                v
+            } else {
+                let v_start = i;
+                while i < chars.len() && !chars[i].is_whitespace() {
+                    i += 1;
+                }
+                chars[v_start..i].iter().collect()
+            }
+        } else {
+            String::new()
+        };
+        tree.set_attribute(elem, &name, &value);
+    }
+}
+
+#[cfg(test)]
+mod html_parser_tests {
+    use super::*;
+
+    #[test]
+    fn parses_html_and_queries_id_class_and_descendants() {
+        let html = "<html><body><nav>Menu</nav><main id=\"app\"><article class=\"post\"><p class=\"lead\">Conteudo util</p><p style=\"display:none\">Oculto</p></article></main></body></html>";
+        let tree = DomTree::from_html(html);
+        let node = tree.query_selector("#app article.post .lead").unwrap();
+        assert_eq!(tree.extract_visible_text(node), "Conteudo util");
+    }
+}

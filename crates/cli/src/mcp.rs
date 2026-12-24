@@ -2,6 +2,7 @@ use std::collections::HashSet;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+use dom_runtime::dom_tree::DomTree;
 use dom_runtime::PageContext;
 use net_client::http::{
     identity_headers, request_https_with_ca_headers, request_with_redirects_headers, HttpResponse,
@@ -93,7 +94,7 @@ pub fn extract_clean_text(
 
     match PageContext::new(url, &scoped_html, jar_after_title) {
         Ok(page) => {
-            let body = page.inner_text();
+            let body = if let Some(sel) = selector.map(str::trim).filter(|s| !s.is_empty()) { let tree = DomTree::from_html(html); if let Some(target) = tree.query_selector(sel) { tree.extract_visible_text(target) } else { page.inner_text() } } else { page.inner_text() };
             let combined = if title.is_empty() {
                 body
             } else if body.is_empty() {
