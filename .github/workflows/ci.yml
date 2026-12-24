@@ -33,6 +33,6 @@ jobs:
         with:
           shared-key: vix-v8
       - name: cargo test js-v8
-        run: cargo test -p dom-runtime --features js-v8
+        run: cargo test -p dom-runtime --features js-v8 -- --test-threads=1
       - name: cargo check cdp-server js-v8
         run: cargo check -p cdp-server --features js-v8
