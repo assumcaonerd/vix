@@ -1,4 +1,4 @@
-# Vix (v0.8.0)
+# Vix (v0.8.1)
 
 Instale com install.ps1 ou install.sh.
 

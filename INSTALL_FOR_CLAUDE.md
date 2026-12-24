@@ -5,7 +5,7 @@ Escolha o fluxo conforme onde o usuario esta usando o Claude:
 ## 1. Claude Code (terminal com acesso a maquina)
 1. No Windows (PowerShell, sem administrador), rode: powershell -ExecutionPolicy Bypass -File .\install.ps1
 2. No Linux ou macOS, rode: bash ./install.sh
-3. Os instaladores baixam o binario pronto da release v0.8.0 e, se o download falhar ou a plataforma nao tiver binario pronto (como macOS), compilam automaticamente com cargo build --release -p cli.
+3. Os instaladores baixam o binario pronto da release v0.8.1 e, se o download falhar ou a plataforma nao tiver binario pronto (como macOS), compilam automaticamente com cargo build --release -p cli.
 4. O servidor MCP vix fica registrado automaticamente no perfil de usuario.
 
 ## 2. Claude Desktop (app instalado)
