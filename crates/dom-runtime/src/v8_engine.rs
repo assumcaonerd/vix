@@ -21,6 +21,7 @@ static V8_INIT: Once = Once::new();
 
 #[cfg(feature = "js-v8")]
 thread_local! {
+    static V8_ISOLATE: RefCell<Option<v8::OwnedIsolate>> = RefCell::new(None);
     static CURRENT_FETCH: RefCell<Option<(String, *const CookieJar)>> = RefCell::new(None);
 }
 
@@ -168,7 +169,7 @@ impl PageContext {
             *c.borrow_mut() = Some((page_url.clone(), self.jar() as *const CookieJar));
         });
 
-        let isolate = &mut v8::Isolate::new(Default::default());
+        V8_ISOLATE.with(|slot| { let mut borrow = slot.borrow_mut(); if borrow.is_none() { *borrow = Some(v8::Isolate::new(Default::default())); } let isolate = borrow.as_mut().unwrap(); let res = (|| -> Result<String> {
         let scope = &mut v8::HandleScope::new(isolate);
         let context = v8::Context::new(scope, Default::default());
         let scope = &mut v8::ContextScope::new(scope, context);
@@ -349,6 +350,6 @@ impl PageContext {
 
         CURRENT_FETCH.with(|c| *c.borrow_mut() = None);
 
-        Ok(output)
+        Ok(output) })(); res })
     }
 }
