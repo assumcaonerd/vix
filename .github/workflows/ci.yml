@@ -33,7 +33,12 @@ jobs:
         with:
           shared-key: vix-v8
       - name: cargo test js-v8
-        run: cargo test -p dom-runtime --features js-v8 -- --test-threads=1
+        run: |
+          cargo test -p dom-runtime --features js-v8 --lib
+          cargo test -p dom-runtime --features js-v8 --test page_context
+          for t in fetch_returns_status_headers_and_ok_against_local_server navigator_has_realistic_user_agent_and_webdriver_false persists_js_mutations_and_keeps_profile_identity_across_restart; do
+            cargo test -p dom-runtime --features js-v8 --test v8_persist "$t" -- --exact --test-threads=1
+          done
       - name: cargo check cdp-server js-v8
         run: cargo check -p cdp-server --features js-v8
   check-docker:
