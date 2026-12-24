@@ -36,3 +36,19 @@ jobs:
         run: cargo test -p dom-runtime --features js-v8 -- --test-threads=1
       - name: cargo check cdp-server js-v8
         run: cargo check -p cdp-server --features js-v8
+  check-docker:
+    name: Check Docker MCP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build imagem Docker
+        run: docker build -t vix-mcp-check .
+      - name: Testa handshake MCP (initialize + tools/list)
+        run: |
+          out=$(printf '%s\n%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
+            | docker run --rm -i vix-mcp-check)
+          echo "$out"
+          echo "$out" | grep -q '"serverInfo"'
+          echo "$out" | grep -q '"vix_fetch_text"'
