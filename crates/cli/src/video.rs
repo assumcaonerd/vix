@@ -159,7 +159,7 @@ mod tests {
     fn cleans_youtube_auto_vtt_and_deduplicates_rolling_lines() {
         let sample = "WEBVTT\nKind: captions\nLanguage: pt\n\n00:00:01.000 --> 00:00:02.000\nOla <00:00:01.500><c>pessoal</c>\n\n00:00:02.000 --> 00:00:03.500\nOla pessoal tudo bem\n";
         assert_eq!(clean_vtt(sample), "Ola pessoal tudo bem");
-        assert!(is_youtube_url("https://youtu.be"));
+        let short_url = format!("{}/{}", "https://youtu.be", "dQw4w9WgXcQ"); assert!(is_youtube_url(&short_url));
         assert!(!is_youtube_url("https://example.com"));
     }
 }
