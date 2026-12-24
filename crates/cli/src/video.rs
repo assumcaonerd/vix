@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const MAP_SNIPPET_CHARS: usize = 110;
+const WINDOW_SECS: u64 = 300;
+
 pub fn is_youtube_url(url: &str) -> bool {
     let l = url.to_ascii_lowercase();
     l.contains("youtube.com") || l.contains("youtu.be/")
@@ -11,6 +14,20 @@ pub fn is_youtube_url(url: &str) -> bool {
 fn is_channel_url(url: &str) -> bool {
     let l = url.to_ascii_lowercase();
     l.contains("/@") || l.contains("/channel/") || l.contains("/c/") || l.contains("/user/")
+}
+
+fn parse_requested_start(url: &str) -> Option<u64> {
+    let frag = url.split('#').nth(1)?;
+    let raw = frag.strip_prefix("t=").unwrap_or(frag).trim();
+    if raw.contains(':') {
+        parse_vtt_seconds(raw)
+    } else {
+        raw.trim_end_matches('s').parse::<u64>().ok()
+    }
+}
+
+fn clean_media_url(url: &str) -> &str {
+    url.split('#').next().unwrap_or(url)
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
@@ -69,6 +86,18 @@ fn format_mmss(secs: u64) -> String {
     }
 }
 
+fn truncate_word_boundary(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let slice: String = text.chars().take(max_chars).collect();
+    if let Some(pos) = slice.rfind(' ') {
+        format!("{}...", &slice[..pos])
+    } else {
+        format!("{slice}...")
+    }
+}
+
 pub fn build_speech_blocks(vtt: &str, bucket_secs: u64) -> Vec<(u64, String)> {
     let mut blocks: Vec<(u64, String)> = Vec::new();
     let mut current_secs: u64 = 0;
@@ -111,6 +140,51 @@ pub fn build_speech_blocks(vtt: &str, bucket_secs: u64) -> Vec<(u64, String)> {
         blocks.push((bucket, cleaned));
     }
     blocks
+}
+
+pub fn render_two_stage(
+    speech_blocks: &[(u64, String)],
+    visual_notes: &[(u64, String)],
+    start_sec: Option<u64>,
+) -> String {
+    if let Some(start) = start_sec {
+        let end = start + WINDOW_SECS;
+        let mut lines = vec![format!(
+            "TRECHO {}..{} (expandido)",
+            format_mmss(start),
+            format_mmss(end)
+        )];
+        for (sec, text) in speech_blocks {
+            if *sec + 60 > start && *sec < end {
+                lines.push(format!("[{}] {}", format_mmss(*sec), text));
+            }
+        }
+        for (sec, ocr) in visual_notes {
+            if *sec >= start && *sec < end {
+                lines.push(format!("[TELA {}] {}", format_mmss(*sec), ocr));
+            }
+        }
+        return lines.join("\n");
+    }
+
+    let mut lines = vec![
+        "MAPA DO VIDEO (adicione #t=MM:SS na URL para expandir 5 min completos):".to_string(),
+    ];
+    for (sec, text) in speech_blocks {
+        lines.push(format!(
+            "[{}] {}",
+            format_mmss(*sec),
+            truncate_word_boundary(text, MAP_SNIPPET_CHARS)
+        ));
+    }
+    for (sec, ocr) in visual_notes {
+        lines.push(format!(
+            "[TELA {}] {}",
+            format_mmss(*sec),
+            truncate_word_boundary(ocr, MAP_SNIPPET_CHARS)
+        ));
+    }
+    lines.join("\n")
 }
 
 fn find_first_with_ext(dir: &Path, ext: &str) -> Option<PathBuf> {
@@ -199,6 +273,9 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
     if !is_youtube_url(url) {
         return None;
     }
+    let requested_start = parse_requested_start(url);
+    let base_url = clean_media_url(url);
+
     let dir = temp_dir("yt");
     let template = dir.join("item.%(ext)s");
     let mut args: Vec<String> = vec![
@@ -211,7 +288,7 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
         "--sub-format".into(),
         "vtt".into(),
     ];
-    if is_channel_url(url) {
+    if is_channel_url(base_url) {
         args.push("--playlist-end".into());
         args.push("1".into());
     } else {
@@ -219,7 +296,7 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
     }
     args.push("-o".into());
     args.push(template.to_string_lossy().into_owned());
-    args.push(url.to_string());
+    args.push(base_url.to_string());
 
     let _ = Command::new("yt-dlp").args(&args).status();
 
@@ -233,7 +310,7 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
         let audio_ok = Command::new("yt-dlp")
             .args(["-f", "bestaudio", "-x", "--audio-format", "mp3", "-o"])
             .arg(&audio_tpl)
-            .arg(url)
+            .arg(base_url)
             .status()
             .map(|s| s.success())
             .unwrap_or(false);
@@ -256,21 +333,14 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
         }
     }
 
-    let visual_notes = extract_visual_ocr(url, &dir);
+    let visual_notes = extract_visual_ocr(base_url, &dir);
     let _ = fs::remove_dir_all(&dir);
 
     if speech_blocks.is_empty() && visual_notes.is_empty() {
         return None;
     }
 
-    let mut lines = Vec::new();
-    for (sec, text) in speech_blocks {
-        lines.push(format!("[{}] {}", format_mmss(sec), text));
-    }
-    for (sec, ocr) in visual_notes {
-        lines.push(format!("[TELA {}] {}", format_mmss(sec), ocr));
-    }
-    Some(lines.join("\n"))
+    Some(render_two_stage(&speech_blocks, &visual_notes, requested_start))
 }
 
 #[cfg(test)]
@@ -278,14 +348,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cleans_youtube_auto_vtt_and_deduplicates_rolling_lines() {
+    fn cleans_youtube_auto_vtt_and_renders_two_stage_map() {
         let short_url = format!("{}/{}", "https://youtu.be", "dQw4w9WgXcQ");
         assert!(is_youtube_url(&short_url));
         assert!(is_channel_url("https://youtube.com"));
+        assert_eq!(parse_requested_start("https://youtu.be"), Some(780));
 
-        let sample = "WEBVTT\n\n00:00:05.000 --> 00:00:08.000\n[música] Olá <c>irmãos</c>\n\n00:00:08.000 --> 00:00:12.000\nOlá irmãos\nSejam bem-vindos\n";
+        let sample = "WEBVTT\n\n00:00:05.000 --> 00:00:08.000\n[música] Olá <c>irmãos</c>\n\n00:13:05.000 --> 00:13:12.000\nLeitura de Apocalipse 3\n";
         let blocks = build_speech_blocks(sample, 60);
-        assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].1, "Olá irmãos Sejam bem-vindos");
+        assert_eq!(blocks.len(), 2);
+
+        let map = render_two_stage(&blocks, &[], None);
+        assert!(map.contains("MAPA DO VIDEO"));
+        assert!(map.contains("[13:00]"));
+
+        let expanded = render_two_stage(&blocks, &[], Some(780));
+        assert!(expanded.contains("TRECHO 13:00..18:00"));
+        assert!(expanded.contains("Leitura de Apocalipse 3"));
+        assert!(!expanded.contains("Olá irmãos"));
     }
 }
