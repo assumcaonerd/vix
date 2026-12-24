@@ -1,4 +1,5 @@
-﻿mod v8_engine;
+pub mod dom_tree;
+mod v8_engine;
 
 use net_client::{CookieJar, NetError, ParsedUrl};
 use profile_store::StoreError;
