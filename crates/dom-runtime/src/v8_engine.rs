@@ -181,7 +181,7 @@ impl PageContext {
         global.set(scope, key.into(), fetch_fn.into());
 
         let bootstrap = format!(
-            "globalThis.Headers = class Headers {{ constructor(init) {{ this._m = {{}}; if (!init) return; if (init instanceof Headers) {{ Object.assign(this._m, init._m); }} else if (Array.isArray(init)) {{ for (const [k, v] of init) this.set(k, v); }} else if (typeof init === 'object') {{ for (const k of Object.keys(init)) this.set(k, init[k]); }} }} set(k, v) {{ this._m[String(k).toLowerCase()] = String(v); }} get(k) {{ const key = String(k).toLowerCase(); return Object.prototype.hasOwnProperty.call(this._m, key) ? this._m[key] : null; }} has(k) {{ return Object.prototype.hasOwnProperty.call(this._m, String(k).toLowerCase()); }} entries() {{ return Object.entries(this._m); }} [Symbol.iterator]() {{ return Object.entries(this._m)[Symbol.iterator](); }} }}; function __vixMakeEl(tag) {{ return {{ tagName: String(tag || 'div').toUpperCase(), id: '', className: '', attrs: {{}}, children: [], textContent: '', setAttribute(k, v) {{ const lk = String(k).toLowerCase(); this.attrs[lk] = String(v); if (lk === 'id') this.id = String(v); if (lk === 'class') this.className = String(v); }}, getAttribute(k) {{ const lk = String(k).toLowerCase(); return Object.prototype.hasOwnProperty.call(this.attrs, lk) ? this.attrs[lk] : null; }}, appendChild(ch) {{ if (ch) this.children.push(ch); return ch; }}, querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}, querySelectorAll(sel) {{ const parts = String(sel || '').trim().split(/\\s+/).filter(Boolean); if (!parts.length) return []; const last = parts[parts.length - 1]; const out = []; const matchOne = (el, tok) => {{ let rest = tok; let tag = ''; const firstSep = rest.search(/[#.]/); if (firstSep === -1) {{ tag = rest; rest = ''; }} else if (firstSep > 0) {{ tag = rest.slice(0, firstSep); rest = rest.slice(firstSep); }} if (tag && el.tagName.toLowerCase() !== tag.toLowerCase()) return false; const tokens = rest.match(/[#.][^#.]+/g) || []; for (const t of tokens) {{ if (t[0] === '#' && el.id !== t.slice(1)) return false; if (t[0] === '.' && !el.className.split(/\\s+/).includes(t.slice(1))) return false; }} return true; }}; const walk = (node) => {{ for (const c of node.children || []) {{ if (c && c.tagName) {{ if (matchOne(c, last)) out.push(c); walk(c); }} }} }}; walk(this); return out; }} }}; }} const __vixDocEl = __vixMakeEl('html'); const __vixHead = __vixMakeEl('head'); const __vixBody = __vixMakeEl('body'); __vixDocEl.appendChild(__vixHead); __vixDocEl.appendChild(__vixBody); globalThis.__vixOps = []; \
+            "globalThis.Headers = class Headers {{ constructor(init) {{ this._m = {{}}; if (!init) return; if (init instanceof Headers) {{ Object.assign(this._m, init._m); }} else if (Array.isArray(init)) {{ for (const [k, v] of init) this.set(k, v); }} else if (typeof init === 'object') {{ for (const k of Object.keys(init)) this.set(k, init[k]); }} }} set(k, v) {{ this._m[String(k).toLowerCase()] = String(v); }} get(k) {{ const key = String(k).toLowerCase(); return Object.prototype.hasOwnProperty.call(this._m, key) ? this._m[key] : null; }} has(k) {{ return Object.prototype.hasOwnProperty.call(this._m, String(k).toLowerCase()); }} entries() {{ return Object.entries(this._m); }} [Symbol.iterator]() {{ return Object.entries(this._m)[Symbol.iterator](); }} }}; function __vixMakeEl(tag) {{ return {{ tagName: String(tag || 'div').toUpperCase(), id: '', className: '', attrs: {{}}, children: [], textContent: '', setAttribute(k, v) {{ const lk = String(k).toLowerCase(); this.attrs[lk] = String(v); if (lk === 'id') this.id = String(v); if (lk === 'class') this.className = String(v); }}, getAttribute(k) {{ const lk = String(k).toLowerCase(); return Object.prototype.hasOwnProperty.call(this.attrs, lk) ? this.attrs[lk] : null; }}, appendChild(ch) {{ if (ch) this.children.push(ch); return ch; }}, removeChild(ch) {{ const i = this.children.indexOf(ch); if (i >= 0) this.children.splice(i, 1); return ch; }}, _listeners: {{}}, addEventListener(ev, fn) {{ if (typeof fn !== 'function') return; const k = String(ev); if (!this._listeners[k]) this._listeners[k] = []; this._listeners[k].push(fn); }}, removeEventListener(ev, fn) {{ const k = String(ev); if (!this._listeners[k]) return; this._listeners[k] = this._listeners[k].filter((f) => f !== fn); }}, dispatchEvent(ev) {{ const k = typeof ev === 'string' ? ev : String((ev && ev.type) || ''); const list = this._listeners[k] || []; for (const fn of list.slice()) fn.call(this, typeof ev === 'string' ? {{ type: k, target: this }} : ev); return true; }}, get innerHTML() {{ return this._html !== undefined ? this._html : this.textContent; }}, set innerHTML(v) {{ const raw = String(v || ''); this._html = raw; this.textContent = raw.replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim(); }}, querySelector(sel) {{ return this.querySelectorAll(sel)[0] || null; }}, querySelectorAll(sel) {{ const parts = String(sel || '').trim().split(/\\s+/).filter(Boolean); if (!parts.length) return []; const last = parts[parts.length - 1]; const out = []; const matchOne = (el, tok) => {{ let rest = tok; let tag = ''; const firstSep = rest.search(/[#.]/); if (firstSep === -1) {{ tag = rest; rest = ''; }} else if (firstSep > 0) {{ tag = rest.slice(0, firstSep); rest = rest.slice(firstSep); }} if (tag && el.tagName.toLowerCase() !== tag.toLowerCase()) return false; const tokens = rest.match(/[#.][^#.]+/g) || []; for (const t of tokens) {{ if (t[0] === '#' && el.id !== t.slice(1)) return false; if (t[0] === '.' && !el.className.split(/\\s+/).includes(t.slice(1))) return false; }} return true; }}; const walk = (node) => {{ for (const c of node.children || []) {{ if (c && c.tagName) {{ if (matchOne(c, last)) out.push(c); walk(c); }} }} }}; walk(this); return out; }} }}; }} const __vixDocEl = __vixMakeEl('html'); const __vixHead = __vixMakeEl('head'); const __vixBody = __vixMakeEl('body'); __vixDocEl.appendChild(__vixHead); __vixDocEl.appendChild(__vixBody); globalThis.__vixOps = []; \
             globalThis.__vixLocal = {initial_local_json}; \
             globalThis.__vixSession = {{}}; \
             globalThis.__vixCookieJar = {visible_cookies:?}; \
@@ -206,7 +206,7 @@ impl PageContext {
                 pixelDepth: 24 \
             }}); \
             globalThis.document = {{ \
-                title: {title:?}, documentElement: __vixDocEl, head: __vixHead, body: __vixBody, createElement(tag) {{ return __vixMakeEl(tag); }}, createTextNode(t) {{ return {{ nodeType: 3, textContent: String(t) }}; }}, getElementById(id) {{ return __vixDocEl.querySelector('#' + id); }}, querySelector(sel) {{ return __vixDocEl.querySelector(sel); }}, querySelectorAll(sel) {{ return __vixDocEl.querySelectorAll(sel); }}, \
+                title: {title:?}, documentElement: __vixDocEl, head: __vixHead, body: __vixBody, createElement(tag) {{ return __vixMakeEl(tag); }}, createTextNode(t) {{ return {{ nodeType: 3, textContent: String(t) }}; }}, getElementById(id) {{ return __vixDocEl.querySelector('#' + id); }}, querySelector(sel) {{ return __vixDocEl.querySelector(sel); }}, querySelectorAll(sel) {{ return __vixDocEl.querySelectorAll(sel); }}, addEventListener(ev, fn) {{ return __vixDocEl.addEventListener(ev, fn); }}, removeEventListener(ev, fn) {{ return __vixDocEl.removeEventListener(ev, fn); }}, dispatchEvent(ev) {{ return __vixDocEl.dispatchEvent(ev); }}, \
                 get cookie() {{ return globalThis.__vixCookieJar; }}, \
                 set cookie(v) {{ \
                     const s = String(v); \
@@ -351,5 +351,45 @@ impl PageContext {
         CURRENT_FETCH.with(|c| *c.borrow_mut() = None);
 
         Ok(output) })(); res })
+    }
+}
+
+#[cfg(feature = "js-v8")]
+impl PageContext {
+    pub fn run_document_scripts(&self, html: &str) -> Result<String> {
+        let tree = crate::dom_tree::DomTree::from_html(html);
+        let mut combined = String::new();
+        let mut extra = HashMap::new();
+        if let Ok(identity) = self.jar().store().ensure_identity() {
+            for (k, v) in identity.client_hints() {
+                extra.insert(k.to_ascii_lowercase(), v);
+            }
+        }
+        let extra_ref = if extra.is_empty() { None } else { Some(&extra) };
+
+        for entry in tree.collect_scripts() {
+            match entry {
+                crate::dom_tree::ScriptEntry::Inline(code) => {
+                    combined.push_str(&code);
+                    combined.push('\n');
+                }
+                crate::dom_tree::ScriptEntry::External(src) => {
+                    let abs = resolve_url(self.url(), &src);
+                    let resp = if abs.to_ascii_lowercase().starts_with("https://") {
+                        request_https_with_ca_headers(self.jar(), "GET", &abs, None, None, extra_ref, None)
+                    } else {
+                        request_with_redirects_headers(self.jar(), "GET", &abs, None, None, extra_ref, 5)
+                    };
+                    if let Ok(r) = resp {
+                        if r.status >= 200 && r.status < 300 {
+                            combined.push_str(&r.body);
+                            combined.push('\n');
+                        }
+                    }
+                }
+            }
+        }
+        combined.push_str("document.dispatchEvent('DOMContentLoaded'); document.dispatchEvent('load'); document.body.textContent || ''");
+        self.eval_js(&combined)
     }
 }

@@ -573,3 +573,57 @@ mod html_parser_tests {
         assert_eq!(tree.extract_visible_text(node), "Conteudo util");
     }
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptEntry {
+    Inline(String),
+    External(String),
+}
+
+impl DomTree {
+    pub fn collect_scripts(&self) -> Vec<ScriptEntry> {
+        let mut all = Vec::new();
+        self.collect_descendants(self.document, &mut all);
+        let mut out = Vec::new();
+        for id in all {
+            let Some(node) = self.node(id) else { continue };
+            if let NodeKind::Element { tag, attrs } = &node.kind {
+                if tag != "script" {
+                    continue;
+                }
+                if let Some(src) = attrs.get("src").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                    out.push(ScriptEntry::External(src.to_string()));
+                    continue;
+                }
+                let mut code = String::new();
+                for &child in &node.children {
+                    if let Some(NodeKind::Text(t)) = self.node(child).map(|n| &n.kind) {
+                        code.push_str(t);
+                    }
+                }
+                if !code.trim().is_empty() {
+                    out.push(ScriptEntry::Inline(code));
+                }
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod script_order_tests {
+    use super::*;
+
+    #[test]
+    fn collects_inline_and_external_scripts_in_document_order() {
+        let html = "<html><head><script src=\"/a.js\"></script></head><body><script>window.x = 1;</script><script src=\"https://cdn.exemplo\"></script></body></html>";
+        let tree = DomTree::from_html(html);
+        assert_eq!(
+            tree.collect_scripts(),
+            vec![
+                ScriptEntry::External("/a.js".to_string()),
+                ScriptEntry::Inline("window.x = 1;".to_string()),
+                ScriptEntry::External("https://cdn.exemplo".to_string()),
+            ]
+        );
+    }
+}
