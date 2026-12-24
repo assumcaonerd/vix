@@ -289,7 +289,7 @@ pub fn serve_mcp_stdio(jar: CookieJar, ca_cert: Option<&Path>) -> Result<(), Str
                     "result": {
                         "protocolVersion": proto,
                         "capabilities": { "tools": {} },
-                        "serverInfo": { "name": "vix", "version": "0.7.0" }, "instructions": "Para economizar tokens em toda navegacao web, prefira as ferramentas do Vix: use vix_links antes de abrir paginas desconhecidas, depois vix_fetch_text passando selector (ex.: main ou article) e max_chars enxuto, e vix_post para manter sessoes autenticadas no perfil persistente."
+                        "serverInfo": { "name": "vix", "version": "0.8.0" }, "instructions": "Para economizar tokens em toda navegacao web, prefira as ferramentas do Vix: use vix_links antes de abrir paginas desconhecidas, depois vix_fetch_text passando selector (ex.: main ou article) e max_chars enxuto, e vix_post para manter sessoes autenticadas no perfil persistente."
                     }
                 })
             }
@@ -608,7 +608,7 @@ pub fn serve_mcp_http(port: u16, jar: CookieJar, ca_cert: Option<&Path>) -> Resu
                     "result": {
                         "protocolVersion": proto,
                         "capabilities": { "tools": {} },
-                        "serverInfo": { "name": "vix", "version": "0.7.0" },
+                        "serverInfo": { "name": "vix", "version": "0.8.0" },
                         "instructions": "Para economizar tokens em toda navegacao web, prefira as ferramentas do Vix: use vix_links antes de abrir paginas desconhecidas, depois vix_fetch_text passando selector (ex.: main ou article) e max_chars enxuto, e vix_post para manter sessoes autenticadas no perfil persistente."
                     }
                 })
