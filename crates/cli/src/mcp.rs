@@ -166,7 +166,7 @@ pub fn extract_clean_text(
 
     match PageContext::new(url, &scoped_html, jar_after_title) {
         Ok(page) => {
-            let mut body = if let Some(sel) = selector.map(str::trim).filter(|s| !s.is_empty()) { let tree = DomTree::from_html(html); if let Some(target) = tree.query_selector(sel) { tree.extract_visible_text(target) } else { page.inner_text() } } else { page.inner_text() }; if body.trim().chars().count() < 120 { let meta = extract_meta_fallback(html); if !meta.is_empty() { body = if body.trim().is_empty() { meta } else { format!("{body}\n\n{meta}") }; } }
+            let mut body = if let Some(sel) = selector.map(str::trim).filter(|s| !s.is_empty()) { let tree = DomTree::from_html(html); if let Some(target) = tree.query_selector(sel) { tree.extract_visible_text(target) } else { page.inner_text() } } else { page.inner_text() }; if body.trim().chars().count() < 120 { let title_l = title.to_ascii_lowercase(); let body_l = body.to_ascii_lowercase(); let meta = extract_meta_fallback(html).split("\n\n").filter(|p| { let pl = p.trim().to_ascii_lowercase(); !pl.is_empty() && !title_l.contains(&pl) && !body_l.contains(&pl) }).collect::<Vec<_>>().join("\n\n"); if !meta.is_empty() { body = if body.trim().is_empty() { meta } else { format!("{body}\n\n{meta}") }; } }
             let combined = if title.is_empty() {
                 body
             } else if body.is_empty() {
