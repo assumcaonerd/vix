@@ -171,7 +171,7 @@ fn run() -> Result<(), String> {
                 println!("{}", resp.body);
             }
         }
-        "text" => {
+        "text" => { if let Some(u) = cfg.command.get(1) { if let Some(transcript) = video::fetch_youtube_transcript(u) { let mut limit = DEFAULT_MAX_CHARS; let mut k = 2usize; while k + 1 < cfg.command.len() { if cfg.command[k] == "--max-chars" { if let Ok(n) = cfg.command[k + 1].parse::<usize>() { limit = n; } } k += 1; } let chars: String = transcript.chars().take(limit).collect(); println!("{chars}"); return Ok(()); } }
             let url = cfg
                 .command
                 .get(1)
