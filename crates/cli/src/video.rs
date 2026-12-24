@@ -80,7 +80,7 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
             "--write-subs",
             "--write-auto-subs",
             "--sub-langs",
-            "pt,pt-BR,en",
+            "pt-orig,pt", "--ignore-errors",
             "--sub-format",
             "vtt",
             "-o",
@@ -91,7 +91,7 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
         .map(|o| o.status.success())
         .unwrap_or(false);
 
-    if sub_ok {
+    let _ = sub_ok; if true {
         if let Some(vtt_path) = find_with_ext(&tmp, "vtt") {
             if let Ok(raw) = std::fs::read_to_string(&vtt_path) {
                 let text = clean_vtt(&raw);
@@ -104,7 +104,7 @@ pub fn fetch_youtube_transcript(url: &str) -> Option<String> {
     }
 
     let audio_tmpl = tmp.join("audio.%(ext)s").to_string_lossy().to_string();
-    let audio_ok = Command::new("yt-dlp")
+    let has_whisper = Command::new("whisper").arg("--help").output().map(|o| o.status.success()).unwrap_or(false); let audio_ok = has_whisper && Command::new("yt-dlp")
         .args([
             "--no-playlist",
             "-f",
