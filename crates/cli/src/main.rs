@@ -1,3 +1,4 @@
+mod video;
 mod mcp;
 
 use std::env;

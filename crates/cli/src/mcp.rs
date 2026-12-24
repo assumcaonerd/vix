@@ -471,7 +471,7 @@ fn call_tool(
     ca_cert: Option<&Path>,
 ) -> (Result<String, String>, CookieJar) {
     match name {
-        "vix_fetch_text" => {
+        "vix_fetch_text" => { if let Some(u) = args.get("url").and_then(Value::as_str) { if let Some(transcript) = crate::video::fetch_youtube_transcript(u) { let limit = args.get("max_chars").and_then(Value::as_u64).map(|n| n as usize).unwrap_or(DEFAULT_MAX_CHARS); return (Ok(truncate_chars(&transcript, limit)), jar); } }
             let Some(url) = args.get("url").and_then(Value::as_str) else {
                 return (Err("parametro 'url' obrigatorio".to_string()), jar);
             };
